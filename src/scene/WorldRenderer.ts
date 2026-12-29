@@ -1,468 +1,578 @@
-import * as THREE from 'three';
-import { OFFICE_BOUNDS, OFFICE_ZONES } from '../core/mapLayout.ts';
-import type { MatchState, SceneObjectState } from '../core/stateTypes.ts';
+import { OFFICE_BOUNDS } from '../core/mapLayout.ts';
+import type { MatchState, SceneObjectState, WorldPickup, WorldZone } from '../core/stateTypes.ts';
 import { getItemOrThrow } from '../data/registry.ts';
-import { AssetLoader, createItemFallbackMesh } from './AssetLoader.ts';
-import { createWorkerRig, syncWorkerRig, type WorkerRig } from './SocketRig.ts';
+import { drawBoss, drawWorker } from './characterPainter.ts';
+import { drawItemCanvas } from './comicIcons.ts';
+import {
+  INK,
+  drawHazardStripes,
+  drawOvalShadow,
+  drawRadialGlow,
+  inkCircle,
+  inkEllipse,
+  inkRoundRect,
+} from './inkPrimitives.ts';
+import {
+  CABLE_ROUTES,
+  createBackdropCache,
+  type OfficeBackdropCache,
+} from './officeBackdrop.ts';
 
-interface SceneObjectVisual {
-  group: THREE.Group;
-  indicatorMat: THREE.MeshStandardMaterial;
-  doorPivot?: THREE.Group;
-  doorRightPivot?: THREE.Group;
-  fakeTapeMesh?: THREE.Mesh;
-  beamMesh?: THREE.Mesh;
+interface DepthItem {
+  sortZ: number;
+  draw: () => void;
+}
+
+function cubicBezierPoint(
+  p0: number,
+  p1: number,
+  p2: number,
+  p3: number,
+  t: number
+): number {
+  const mt = 1 - t;
+  return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3;
 }
 
 export class WorldRenderer {
-  private readonly renderer: THREE.WebGLRenderer;
-  private readonly scene = new THREE.Scene();
-  private readonly camera: THREE.PerspectiveCamera;
-  private readonly loader = new AssetLoader();
-
-  private readonly workerRigs = new Map<string, WorkerRig>();
-  private readonly sceneObjVisuals = new Map<string, SceneObjectVisual>();
-  private readonly pickupMeshes = new Map<string, THREE.Object3D>();
-  private readonly zoneMeshes = new Map<string, THREE.Group>();
-
-  private bossGroup!: THREE.Group;
-  private bossHeadMat!: THREE.MeshStandardMaterial;
-  private bossVisualPivot!: THREE.Group;
-  private shakeTimerSec = 0;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly backdrop: OfficeBackdropCache;
+  private cssWidth = 1280;
+  private cssHeight = 720;
+  private dpr = 1;
+  private pxPerM = 58;
+  private camX = 0;
+  private camZ = 0;
+  private shakeRemainingSec = 0;
+  private shakeX = 0;
+  private shakeY = 0;
+  private elapsedSec = 0;
+  private readonly resizeObserver: ResizeObserver | null = null;
+  private readonly onWindowResize = (): void => this.resize();
 
   constructor(canvas: HTMLCanvasElement, initialState: MatchState) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas 2D context unavailable');
+    }
+    this.ctx = ctx;
+    this.backdrop = createBackdropCache();
 
-    const width = canvas.clientWidth || window.innerWidth;
-    const height = canvas.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
-    this.camera.position.set(0, 14.5, 13.5);
-    this.camera.lookAt(0, 0, 0);
+    const player = initialState.actors.find((a) => a.isPlayer) ?? initialState.actors[0];
+    if (player) {
+      this.camX = player.position.x * 0.5;
+      this.camZ = player.position.z * 0.5;
+    }
 
-    this.scene.background = new THREE.Color('#0f172a');
-    this.addLights();
-    this.buildMatchContent(initialState);
     this.resize();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(canvas);
+    }
+    window.addEventListener('resize', this.onWindowResize);
   }
 
   resetMatch(state: MatchState): void {
-    this.scene.clear();
-    this.workerRigs.clear();
-    this.sceneObjVisuals.clear();
-    this.pickupMeshes.clear();
-    this.zoneMeshes.clear();
-    this.shakeTimerSec = 0;
-
-    this.addLights();
-    this.buildMatchContent(state);
-  }
-
-  private addLights(): void {
-    const hemi = new THREE.HemisphereLight('#f8fafc', '#334155', 0.95);
-    this.scene.add(hemi);
-
-    const sun = new THREE.DirectionalLight('#fffbeb', 1.15);
-    sun.position.set(8, 16, 10);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.left = -14;
-    sun.shadow.camera.right = 14;
-    sun.shadow.camera.top = 12;
-    sun.shadow.camera.bottom = -12;
-    this.scene.add(sun);
-  }
-
-  private buildMatchContent(state: MatchState): void {
-    this.buildOfficeEnvironment();
-    this.buildSceneObjects(state.sceneObjects);
-    this.buildBoss(state.boss.kind);
-
-    for (const actor of state.actors) {
-      const rig = createWorkerRig(actor, this.loader);
-      this.workerRigs.set(actor.id, rig);
-      this.scene.add(rig.root);
-    }
-  }
-
-  private buildOfficeEnvironment(): void {
-    const w = OFFICE_BOUNDS.maxX - OFFICE_BOUNDS.minX;
-    const d = OFFICE_BOUNDS.maxZ - OFFICE_BOUNDS.minZ;
-
-    // Zone floor pads
-    for (const z of OFFICE_ZONES) {
-      const zw = z.maxX - z.minX;
-      const zd = z.maxZ - z.minZ;
-      const pad = new THREE.Mesh(
-        new THREE.BoxGeometry(zw, 0.1, zd),
-        new THREE.MeshStandardMaterial({ color: z.floorColor, roughness: 0.9 })
-      );
-      pad.position.set((z.minX + z.maxX) * 0.5, -0.05, (z.minZ + z.maxZ) * 0.5);
-      pad.receiveShadow = true;
-      this.scene.add(pad);
-    }
-
-    const grid = new THREE.GridHelper(Math.max(w, d), 20, '#94a3b8', '#cbd5e1');
-    grid.position.y = 0.01;
-    (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.28;
-    this.scene.add(grid);
-
-    // Low perimeter walls
-    const wallMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.85 });
-    const walls: [number, number, number, number, number][] = [
-      [0, -d / 2 - 0.15, w + 0.6, 1.1, 0.3],
-      [0, d / 2 + 0.15, w + 0.6, 0.35, 0.3],
-      [-w / 2 - 0.15, 0, 0.3, 1.1, d],
-      [w / 2 + 0.15, 0, 0.3, 1.1, d]
-    ];
-    for (const [x, z, bw, bh, bd] of walls) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), wallMat);
-      wall.position.set(x, bh * 0.5, z);
-      wall.receiveShadow = true;
-      this.scene.add(wall);
-    }
-  }
-
-  private buildSceneObjects(objects: SceneObjectState[]): void {
-    for (const obj of objects) {
-      const group = new THREE.Group();
-      group.position.set(obj.position.x, 0, obj.position.z);
-      const indicatorMat = new THREE.MeshStandardMaterial({
-        color: '#38bdf8',
-        emissive: '#38bdf8',
-        emissiveIntensity: 0.35
-      });
-
-      const visual: SceneObjectVisual = { group, indicatorMat };
-
-      if (obj.kind === 'workstation') {
-        const fallbackDeskGroup = new THREE.Group();
-        const desk = new THREE.Mesh(
-          new THREE.BoxGeometry(1.5, 0.72, 0.9),
-          new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.75 })
-        );
-        desk.position.y = 0.36;
-        desk.castShadow = true;
-        desk.receiveShadow = true;
-        const monitor = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.44, 0.08), indicatorMat);
-        monitor.position.set(0, 0.98, -0.2);
-        fallbackDeskGroup.add(desk, monitor);
-
-        const deskModel = this.loader.getOrCreateModel('prop_desk', () => fallbackDeskGroup);
-        const statusBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), indicatorMat);
-        statusBeacon.position.set(0, 1.38, -0.2);
-        group.add(deskModel, statusBeacon);
-      } else if (obj.kind === 'toilet_stall') {
-        const fallbackToiletGroup = new THREE.Group();
-        const boothMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.6 });
-        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.8, 1.6), boothMat);
-        leftWall.position.set(-0.78, 0.9, 0);
-        const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.8, 1.6), boothMat);
-        rightWall.position.set(0.78, 0.9, 0);
-        const backWall = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.8, 0.14), boothMat);
-        backWall.position.set(0, 0.9, -0.75);
-        const toiletBowl = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.28, 0.22, 0.48, 10),
-          new THREE.MeshStandardMaterial({ color: '#f8fafc' })
-        );
-        toiletBowl.position.set(0, 0.24, -0.35);
-
-        const doorPivot = new THREE.Group();
-        doorPivot.position.set(-0.72, 0, 0.75);
-        const doorMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(1.42, 1.55, 0.08),
-          new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.5 })
-        );
-        doorMesh.position.set(0.71, 0.82, 0);
-        doorPivot.add(doorMesh);
-        fallbackToiletGroup.add(leftWall, rightWall, backWall, toiletBowl, doorPivot);
-
-        const toiletModel = this.loader.getOrCreateModel('prop_toilet', () => fallbackToiletGroup);
-
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 10), indicatorMat);
-        lamp.position.set(0, 1.9, 0.72);
-
-        const fakeTapeMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(1.5, 0.16, 0.12),
-          new THREE.MeshBasicMaterial({ color: '#facc15' })
-        );
-        fakeTapeMesh.position.set(0, 1.0, 0.80);
-        fakeTapeMesh.rotation.z = 0.18;
-        fakeTapeMesh.visible = false;
-
-        group.add(toiletModel, lamp, fakeTapeMesh);
-        visual.doorPivot = doorPivot;
-        visual.fakeTapeMesh = fakeTapeMesh;
-      } else if (obj.kind === 'coffee_machine') {
-        const counter = new THREE.Mesh(
-          new THREE.BoxGeometry(1.4, 0.78, 0.85),
-          new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.7 })
-        );
-        counter.position.y = 0.39;
-        const machine = new THREE.Mesh(
-          new THREE.BoxGeometry(0.5, 0.55, 0.45),
-          new THREE.MeshStandardMaterial({ color: '#1e293b' })
-        );
-        machine.position.set(0, 1.05, 0);
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), indicatorMat);
-        lamp.position.set(0, 1.4, 0.15);
-        group.add(counter, machine, lamp);
-      } else if (obj.kind === 'pro_desk') {
-        const desk = new THREE.Mesh(
-          new THREE.BoxGeometry(1.7, 0.76, 1.0),
-          new THREE.MeshStandardMaterial({ color: '#ca8a04', metalness: 0.35, roughness: 0.4 })
-        );
-        desk.position.y = 0.38;
-        const monitor = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.48, 0.08), indicatorMat);
-        monitor.position.set(0, 1.04, -0.22);
-        const beam = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.2, 0.55, 3.6, 12, 1, true),
-          new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.25, side: THREE.DoubleSide })
-        );
-        beam.position.y = 2.0;
-        beam.visible = false;
-        group.add(desk, monitor, beam);
-        visual.beamMesh = beam;
-      } else if (obj.kind === 'elevator') {
-        const frameMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.4 });
-        const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.3, 0.6), frameMat);
-        leftPillar.position.set(-1.35, 1.15, 0);
-        const rightPillar = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.3, 0.6), frameMat);
-        rightPillar.position.set(1.35, 1.15, 0);
-        const header = new THREE.Mesh(new THREE.BoxGeometry(3.05, 0.4, 0.6), frameMat);
-        header.position.set(0, 2.3, 0);
-
-        const doorMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.5, roughness: 0.35 });
-        const leftDoorPivot = new THREE.Group();
-        const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.0, 0.14), doorMat);
-        leftDoor.position.set(-0.59, 1.0, 0);
-        leftDoorPivot.add(leftDoor);
-
-        const rightDoorPivot = new THREE.Group();
-        const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.0, 0.14), doorMat);
-        rightDoor.position.set(0.59, 1.0, 0);
-        rightDoorPivot.add(rightDoor);
-
-        const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.18, 0.2), indicatorMat);
-        beacon.position.set(0, 2.32, 0.28);
-
-        group.add(leftPillar, rightPillar, header, leftDoorPivot, rightDoorPivot, beacon);
-        visual.doorPivot = leftDoorPivot;
-        visual.doorRightPivot = rightDoorPivot;
-      }
-
-      this.scene.add(group);
-      this.sceneObjVisuals.set(obj.id, visual);
-    }
-  }
-
-  private buildBoss(kind: MatchState['boss']['kind']): void {
-    this.bossGroup = new THREE.Group();
-    this.bossVisualPivot = new THREE.Group();
-    this.bossGroup.add(this.bossVisualPivot);
-
-    const suit = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 0.34, 0.85, 10),
-      new THREE.MeshStandardMaterial({ color: kind === 'boss_ai' ? '#475569' : '#0f172a', roughness: 0.45 })
-    );
-    suit.position.y = 0.55;
-    suit.castShadow = true;
-
-    this.bossHeadMat = new THREE.MeshStandardMaterial({
-      color: kind === 'boss_ai' ? '#ef4444' : '#fdba74',
-      emissive: kind === 'boss_ai' ? '#ef4444' : '#000000',
-      emissiveIntensity: kind === 'boss_ai' ? 0.55 : 0
-    });
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), this.bossHeadMat);
-    head.position.y = 1.24;
-    head.castShadow = true;
-
-    const tie = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, 0.36, 0.08),
-      new THREE.MeshStandardMaterial({ color: '#dc2626' })
-    );
-    tie.position.set(0, 0.65, 0.3);
-
-    const dangerRing = new THREE.Mesh(
-      new THREE.RingGeometry(2.15, 2.3, 36),
-      new THREE.MeshBasicMaterial({ color: '#ef4444', transparent: true, opacity: 0.25, side: THREE.DoubleSide })
-    );
-    dangerRing.rotation.x = -Math.PI / 2;
-    dangerRing.position.y = 0.02;
-
-    this.bossVisualPivot.add(suit, head, tie);
-    this.bossGroup.add(dangerRing);
-    this.scene.add(this.bossGroup);
-  }
-
-  triggerShake(durationSec = 0.25): void {
-    this.shakeTimerSec = Math.max(this.shakeTimerSec, durationSec);
-  }
-
-  sync(state: MatchState, dt: number): void {
-    // Follow player smoothly
+    this.shakeRemainingSec = 0;
+    this.shakeX = 0;
+    this.shakeY = 0;
     const player = state.actors.find((a) => a.isPlayer) ?? state.actors[0];
     if (player) {
-      const targetCamX = player.position.x * 0.45;
-      const targetCamZ = player.position.z * 0.45 + 12.2;
-      this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 6);
-      this.camera.position.z += (targetCamZ - this.camera.position.z) * Math.min(1, dt * 6);
-      if (this.shakeTimerSec > 0) {
-        this.shakeTimerSec = Math.max(0, this.shakeTimerSec - dt);
-        this.camera.position.x += (Math.random() - 0.5) * 0.35;
-      }
-      this.camera.lookAt(player.position.x * 0.35, 0.4, player.position.z * 0.35);
-    }
-
-    // Sync actors
-    for (const actor of state.actors) {
-      const rig = this.workerRigs.get(actor.id);
-      if (rig) syncWorkerRig(rig, actor, state.elapsedSec, this.loader);
-    }
-
-    // Sync boss
-    this.bossGroup.position.set(state.boss.position.x, 0, state.boss.position.z);
-    this.bossGroup.rotation.y = Math.atan2(state.boss.facing.x, state.boss.facing.z);
-    if (state.boss.slipSec > 0) {
-      this.bossVisualPivot.rotation.x = -Math.PI * 0.42;
-      this.bossVisualPivot.position.y = 0.3;
+      this.camX = player.position.x * 0.45;
+      this.camZ = player.position.z * 0.45;
     } else {
-      this.bossVisualPivot.rotation.x = 0;
-      this.bossVisualPivot.position.y = Math.abs(Math.sin(state.elapsedSec * 9)) * 0.08;
+      this.camX = 0;
+      this.camZ = 0;
     }
-
-    // Sync scene object visual states
-    for (const obj of state.sceneObjects) {
-      const vis = this.sceneObjVisuals.get(obj.id);
-      if (!vis) continue;
-      if (obj.kind === 'workstation') {
-        const col = obj.state === 'working' ? '#22d3ee' : obj.state === 'rate_limited_429' ? '#ef4444' : '#3b82f6';
-        vis.indicatorMat.color.set(col);
-        vis.indicatorMat.emissive.set(col);
-      } else if (obj.kind === 'toilet_stall') {
-        const col =
-          obj.state === 'locked'
-            ? '#ef4444'
-            : obj.state === 'occupied'
-              ? '#f59e0b'
-              : obj.state === 'fake_broken'
-                ? '#facc15'
-                : '#22c55e';
-        vis.indicatorMat.color.set(col);
-        vis.indicatorMat.emissive.set(col);
-        if (vis.doorPivot) {
-          vis.doorPivot.rotation.y = obj.state === 'open' ? -0.95 : 0;
-        }
-        if (vis.fakeTapeMesh) {
-          vis.fakeTapeMesh.visible = obj.state === 'fake_broken';
-        }
-        vis.group.position.x =
-          obj.state === 'locked'
-            ? obj.position.x + Math.sin(state.elapsedSec * 45) * 0.03
-            : obj.position.x;
-      } else if (obj.kind === 'coffee_machine') {
-        const col = obj.state === 'ready' ? '#22c55e' : '#64748b';
-        vis.indicatorMat.color.set(col);
-        vis.indicatorMat.emissive.set(col);
-      } else if (obj.kind === 'pro_desk') {
-        const col = obj.state === 'cut_offline' ? '#ef4444' : obj.state === 'occupied' ? '#facc15' : '#22c55e';
-        vis.indicatorMat.color.set(col);
-        vis.indicatorMat.emissive.set(col);
-        if (vis.beamMesh) vis.beamMesh.visible = obj.state === 'occupied';
-      } else if (obj.kind === 'elevator') {
-        const isOpen = obj.state === 'countdown_open' || obj.state === 'fast_closing';
-        const col = obj.state === 'fast_closing' ? '#ef4444' : isOpen ? '#22c55e' : '#64748b';
-        vis.indicatorMat.color.set(col);
-        vis.indicatorMat.emissive.set(col);
-        const slideOffset = isOpen ? 0.95 : 0;
-        if (vis.doorPivot && vis.doorRightPivot) {
-          vis.doorPivot.position.x = -slideOffset;
-          vis.doorRightPivot.position.x = slideOffset;
-        }
-      }
-    }
-
-    // Sync world pickups
-    const activePickupIds = new Set(state.pickups.map((p) => p.id));
-    for (const [id, mesh] of this.pickupMeshes) {
-      if (!activePickupIds.has(id)) {
-        this.scene.remove(mesh);
-        this.pickupMeshes.delete(id);
-      }
-    }
-    for (const pickup of state.pickups) {
-      let mesh = this.pickupMeshes.get(pickup.id);
-      if (!mesh) {
-        const def = getItemOrThrow(pickup.itemId);
-        mesh = this.loader.getOrCreateModel(pickup.itemId, () => createItemFallbackMesh(def));
-        this.scene.add(mesh);
-        this.pickupMeshes.set(pickup.id, mesh);
-      }
-      mesh.position.set(pickup.position.x, 0.35 + Math.sin(state.elapsedSec * 4 + pickup.position.x) * 0.08, pickup.position.z);
-      mesh.rotation.y = state.elapsedSec * 1.8;
-    }
-
-    // Sync world zones
-    const activeZoneIds = new Set(state.zones.map((z) => z.id));
-    for (const [id, grp] of this.zoneMeshes) {
-      if (!activeZoneIds.has(id)) {
-        this.scene.remove(grp);
-        this.zoneMeshes.delete(id);
-      }
-    }
-    for (const zone of state.zones) {
-      let grp = this.zoneMeshes.get(zone.id);
-      if (!grp) {
-        grp = new THREE.Group();
-        const color =
-          zone.kind === 'wet_floor' ? '#facc15' : zone.kind === 'trap_coffee' ? '#92400e' : '#fb923c';
-        const disc = new THREE.Mesh(
-          new THREE.RingGeometry(zone.radius * 0.72, zone.radius, 28),
-          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
-        );
-        disc.rotation.x = -Math.PI / 2;
-        disc.position.y = 0.03;
-        const prop = new THREE.Mesh(
-          zone.kind === 'wet_floor'
-            ? new THREE.ConeGeometry(0.2, 0.45, 4)
-            : new THREE.CylinderGeometry(0.16, 0.14, 0.32, 10),
-          new THREE.MeshStandardMaterial({ color })
-        );
-        prop.position.y = 0.22;
-        grp.add(disc, prop);
-        this.scene.add(grp);
-        this.zoneMeshes.set(zone.id, grp);
-      }
-      grp.position.set(zone.position.x, 0, zone.position.z);
-    }
-
-    this.renderer.render(this.scene, this.camera);
   }
 
-  projectToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
-    const vec = new THREE.Vector3(x, y, z).project(this.camera);
-    const width = this.renderer.domElement.clientWidth || window.innerWidth;
-    const height = this.renderer.domElement.clientHeight || window.innerHeight;
-    return {
-      x: (vec.x * 0.5 + 0.5) * width,
-      y: (-vec.y * 0.5 + 0.5) * height,
-      visible: vec.z >= -1 && vec.z <= 1
-    };
+  triggerShake(durationSec = 0.28): void {
+    this.shakeRemainingSec = Math.max(this.shakeRemainingSec, durationSec);
   }
 
   resize(): void {
-    const parent = this.renderer.domElement.parentElement;
-    const width = parent?.clientWidth || window.innerWidth;
-    const height = parent?.clientHeight || window.innerHeight;
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height, false);
+    const rect = this.canvas.getBoundingClientRect();
+    this.cssWidth = Math.max(320, rect.width || window.innerWidth || 1280);
+    this.cssHeight = Math.max(240, rect.height || window.innerHeight || 720);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    this.canvas.width = Math.round(this.cssWidth * this.dpr);
+    this.canvas.height = Math.round(this.cssHeight * this.dpr);
+
+    const fitW = this.cssWidth / 19.8;
+    const fitH = this.cssHeight / 12.0;
+    this.pxPerM = Math.max(38, Math.min(78, Math.max(fitW, fitH)));
+  }
+
+  projectToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
+    const sx = this.cssWidth * 0.5 + (x - this.camX) * this.pxPerM + this.shakeX;
+    const sy =
+      this.cssHeight * 0.5 +
+      (z - this.camZ) * this.pxPerM -
+      y * this.pxPerM * 0.72 +
+      this.shakeY;
+    const visible =
+      sx >= -80 && sx <= this.cssWidth + 80 && sy >= -80 && sy <= this.cssHeight + 80;
+    return { x: sx, y: sy, visible };
+  }
+
+  private toScreen = (wx: number, wy: number, wz: number): { x: number; y: number } => {
+    return {
+      x: this.cssWidth * 0.5 + (wx - this.camX) * this.pxPerM + this.shakeX,
+      y:
+        this.cssHeight * 0.5 +
+        (wz - this.camZ) * this.pxPerM -
+        wy * this.pxPerM * 0.72 +
+        this.shakeY,
+    };
+  };
+
+  sync(state: MatchState, dt: number): void {
+    const clampedDt = Math.min(0.1, Math.max(0, dt));
+    this.elapsedSec += clampedDt;
+
+    const player = state.actors.find((a) => a.isPlayer) ?? state.actors[0];
+    if (player) {
+      const halfViewW = (this.cssWidth * 0.5) / this.pxPerM;
+      const halfViewH = (this.cssHeight * 0.5) / this.pxPerM;
+      const maxOffX = Math.max(
+        0,
+        (OFFICE_BOUNDS.maxX - OFFICE_BOUNDS.minX) * 0.5 + 1.0 - halfViewW
+      );
+      const maxOffZ = Math.max(
+        0,
+        (OFFICE_BOUNDS.maxZ - OFFICE_BOUNDS.minZ) * 0.5 + 1.0 - halfViewH
+      );
+      const targetX = Math.max(-maxOffX, Math.min(maxOffX, player.position.x * 0.78));
+      const targetZ = Math.max(-maxOffZ, Math.min(maxOffZ, player.position.z * 0.78));
+      const follow = 1 - Math.exp(-clampedDt * 6.5);
+      this.camX += (targetX - this.camX) * follow;
+      this.camZ += (targetZ - this.camZ) * follow;
+    }
+
+    if (this.shakeRemainingSec > 0) {
+      this.shakeRemainingSec = Math.max(0, this.shakeRemainingSec - clampedDt);
+      const amp = 7 * Math.min(1, this.shakeRemainingSec * 3.5);
+      this.shakeX = (Math.random() - 0.5) * 2 * amp;
+      this.shakeY = (Math.random() - 0.5) * 2 * amp;
+    } else {
+      this.shakeX = 0;
+      this.shakeY = 0;
+    }
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    // 1. Dark ONI cutaway void
+    ctx.fillStyle = '#0e1117';
+    ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+
+    // 2. Cached 2D office floor/walls/clutter backdrop
+    const origin = this.toScreen(
+      OFFICE_BOUNDS.minX - this.backdrop.padM,
+      0,
+      OFFICE_BOUNDS.minZ - this.backdrop.padM
+    );
+    const drawW = (this.backdrop.canvas.width / this.backdrop.pxPerM) * this.pxPerM;
+    const drawH = (this.backdrop.canvas.height / this.backdrop.pxPerM) * this.pxPerM;
+    ctx.drawImage(this.backdrop.canvas, origin.x, origin.y, drawW, drawH);
+
+    // 3. Live animated cable packets & ground trap/group-buy zones
+    const proCutOffline = state.sceneObjects.some(
+      (o) => o.kind === 'pro_desk' && o.state === 'cut_offline'
+    );
+    this.drawAnimatedCablePulses(ctx, proCutOffline);
+    for (const zone of state.zones) {
+      this.drawWorldZone(ctx, zone);
+    }
+
+    // 4. Depth-sorted scene objects, ground pickups, workers, and boss
+    const drawables: DepthItem[] = [];
+
+    for (const obj of state.sceneObjects) {
+      drawables.push({
+        sortZ: obj.position.z,
+        draw: () => this.drawSceneObject(ctx, obj),
+      });
+    }
+
+    for (const pickup of state.pickups) {
+      drawables.push({
+        sortZ: pickup.position.z + 0.05,
+        draw: () => this.drawPickup(ctx, pickup),
+      });
+    }
+
+    for (const actor of state.actors) {
+      if (actor.escaped) continue;
+      drawables.push({
+        sortZ: actor.position.z + 0.12,
+        draw: () => drawWorker(ctx, actor, this.elapsedSec, this.pxPerM, this.toScreen),
+      });
+    }
+
+    drawables.push({
+      sortZ: state.boss.position.z + 0.15,
+      draw: () => drawBoss(ctx, state.boss, this.elapsedSec, this.pxPerM, this.toScreen),
+    });
+
+    drawables.sort((a, b) => a.sortZ - b.sortZ);
+    for (const item of drawables) {
+      item.draw();
+    }
+
+    // 5. Atmospheric ONI lighting glows & stress/alert heatwave edge
+    const proPos = this.toScreen(6.4, 0, -4.0);
+    if (!proCutOffline) {
+      drawRadialGlow(
+        ctx,
+        proPos.x,
+        proPos.y - 18,
+        8,
+        this.pxPerM * 2.5,
+        'rgba(250, 204, 21, 0.22)'
+      );
+    }
+
+    const elevObj = state.sceneObjects.find((o) => o.kind === 'elevator');
+    if (elevObj && (elevObj.state === 'countdown_open' || elevObj.state === 'fast_closing')) {
+      const ep = this.toScreen(elevObj.position.x, 0, elevObj.position.z);
+      drawRadialGlow(ctx, ep.x, ep.y, 10, this.pxPerM * 2.6, 'rgba(34, 197, 94, 0.24)');
+    }
+
+    const bossEnraged = state.boss.enragedTimerSec > 0 || state.boss.aggroTargetId !== null;
+    if ((player && player.heat >= 72) || bossEnraged) {
+      const pulse = 0.18 + Math.abs(Math.sin(this.elapsedSec * 4.5)) * 0.14;
+      const vig = ctx.createRadialGradient(
+        this.cssWidth * 0.5,
+        this.cssHeight * 0.5,
+        Math.min(this.cssWidth, this.cssHeight) * 0.34,
+        this.cssWidth * 0.5,
+        this.cssHeight * 0.5,
+        Math.max(this.cssWidth, this.cssHeight) * 0.72
+      );
+      vig.addColorStop(0, 'rgba(239, 68, 68, 0)');
+      vig.addColorStop(1, `rgba(220, 38, 38, ${pulse.toFixed(2)})`);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+    }
+
+    ctx.restore();
+  }
+
+  private drawWorldZone(ctx: CanvasRenderingContext2D, zone: WorldZone): void {
+    const pos = this.toScreen(zone.position.x, 0, zone.position.z);
+    const r = zone.radius * this.pxPerM;
+    const styleMap: Record<WorldZone['kind'], { fill: string; stroke: string; tag: string }> = {
+      group_buy: { fill: 'rgba(251, 113, 133, 0.16)', stroke: '#f43f5e', tag: '🧋 拼好茶' },
+      trap_coffee: { fill: 'rgba(120, 53, 15, 0.18)', stroke: '#78350f', tag: '☕ 喷射冰美式' },
+      wet_floor: { fill: 'rgba(56, 189, 248, 0.22)', stroke: '#0284c7', tag: '💧 小心地滑' },
+    };
+    const st = styleMap[zone.kind];
+    ctx.save();
+    ctx.fillStyle = st.fill;
+    ctx.strokeStyle = st.stroke;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.ellipse(pos.x, pos.y, r, r * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    this.drawObjectTag(ctx, pos.x, pos.y - r * 0.65, st.tag, '#fffbeb');
+  }
+
+  private drawAnimatedCablePulses(ctx: CanvasRenderingContext2D, cutOffline: boolean): void {
+    for (let idx = 0; idx < CABLE_ROUTES.length; idx++) {
+      const route = CABLE_ROUTES[idx];
+      if (!route) continue;
+      const [x0, z0, cx1, cz1, cx2, cz2, x1, z1] = route.pts;
+      const p0 = this.toScreen(x0, 0, z0);
+      const c1 = this.toScreen(cx1, 0, cz1);
+      const c2 = this.toScreen(cx2, 0, cz2);
+      const p1 = this.toScreen(x1, 0, z1);
+
+      const packetColor = cutOffline ? '#ef4444' : route.isErrorLine ? '#f97316' : '#5eead4';
+      const speed = cutOffline ? 0.3 : 0.65;
+      for (let k = 0; k < 2; k++) {
+        const t = (this.elapsedSec * speed + idx * 0.23 + k * 0.5) % 1;
+        const px = cubicBezierPoint(p0.x, c1.x, c2.x, p1.x, t);
+        const py = cubicBezierPoint(p0.y, c1.y, c2.y, p1.y, t);
+        inkCircle(ctx, px, py, 4.5, {
+          fill: packetColor,
+          stroke: INK,
+          lineWidth: 1.6,
+        });
+      }
+    }
+  }
+
+  private drawPickup(ctx: CanvasRenderingContext2D, pickup: WorldPickup): void {
+    const pos = this.toScreen(pickup.position.x, 0.22, pickup.position.z);
+    const item = getItemOrThrow(pickup.itemId);
+    const radius = Math.max(13, this.pxPerM * 0.26);
+    drawItemCanvas(ctx, pickup.itemId, pos.x, pos.y, radius, item.fallbackColor, this.elapsedSec);
+  }
+
+  private drawSceneObject(ctx: CanvasRenderingContext2D, obj: SceneObjectState): void {
+    const pos = this.toScreen(obj.position.x, 0, obj.position.z);
+    const s = this.pxPerM / 48;
+
+    switch (obj.kind) {
+      case 'workstation': {
+        drawOvalShadow(ctx, pos.x, pos.y + 8 * s, 40 * s, 14 * s, 0.24);
+        inkCircle(ctx, pos.x, pos.y + 14 * s, 12 * s, {
+          fill: '#475569',
+          stroke: INK,
+          lineWidth: 2.4,
+        });
+        inkRoundRect(ctx, pos.x - 11 * s, pos.y + 16 * s, 22 * s, 9 * s, 4, {
+          fill: '#334155',
+          stroke: INK,
+          lineWidth: 2.2,
+        });
+        inkRoundRect(ctx, pos.x - 36 * s, pos.y - 16 * s, 72 * s, 30 * s, 6 * s, {
+          fill: '#e2c290',
+          stroke: INK,
+          lineWidth: 2.8,
+          shadowShade: '#c69e63',
+        });
+        inkRoundRect(ctx, pos.x - 19 * s, pos.y - 34 * s, 38 * s, 23 * s, 4 * s, {
+          fill: '#1e293b',
+          stroke: INK,
+          lineWidth: 2.6,
+        });
+        inkRoundRect(ctx, pos.x - 15 * s, pos.y - 30 * s, 30 * s, 15 * s, 2 * s, {
+          fill: '#0f172a',
+          stroke: INK,
+          lineWidth: 1.5,
+        });
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(pos.x - 12 * s, pos.y - 26 * s, 18 * s, 2.5 * s);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(pos.x - 12 * s, pos.y - 21 * s, 22 * s, 2.5 * s);
+        inkRoundRect(ctx, pos.x - 13 * s, pos.y - 6 * s, 26 * s, 7 * s, 2, {
+          fill: '#f1f5f9',
+          stroke: INK,
+          lineWidth: 1.8,
+        });
+        inkCircle(ctx, pos.x + 24 * s, pos.y - 4 * s, 4.5 * s, {
+          fill: '#f97316',
+          stroke: INK,
+          lineWidth: 1.8,
+        });
+        break;
+      }
+
+      case 'toilet_stall': {
+        const shakeX = obj.state === 'occupied' ? Math.sin(this.elapsedSec * 22) * 2.2 : 0;
+        drawOvalShadow(ctx, pos.x, pos.y + 10 * s, 38 * s, 16 * s, 0.28);
+        inkRoundRect(ctx, pos.x - 32 * s + shakeX, pos.y - 52 * s, 64 * s, 60 * s, 8 * s, {
+          fill: '#f8fafc',
+          stroke: INK,
+          lineWidth: 3,
+          shadowShade: '#cbd5e1',
+        });
+        inkEllipse(ctx, pos.x + shakeX, pos.y - 22 * s, 14 * s, 11 * s, {
+          fill: '#ffffff',
+          stroke: INK,
+          lineWidth: 2.4,
+        });
+        inkEllipse(ctx, pos.x + shakeX, pos.y - 22 * s, 8 * s, 6 * s, {
+          fill: '#7dd3fc',
+          stroke: INK,
+          lineWidth: 1.8,
+        });
+        const doorColor =
+          obj.state === 'locked'
+            ? '#fda4af'
+            : obj.state === 'fake_broken'
+              ? '#fef08a'
+              : obj.state === 'occupied'
+                ? '#fca5a5'
+                : '#93c5fd';
+        inkRoundRect(ctx, pos.x - 24 * s + shakeX, pos.y - 8 * s, 48 * s, 16 * s, 4 * s, {
+          fill: doorColor,
+          stroke: INK,
+          lineWidth: 2.6,
+        });
+
+        const badgeText =
+          obj.state === 'locked'
+            ? '🔒 已上锁'
+            : obj.state === 'fake_broken'
+              ? '⚠️ 故障牌'
+              : obj.state === 'occupied'
+                ? '占坑摸鱼中'
+                : '🚽 空闲 [E]';
+        this.drawObjectTag(ctx, pos.x, pos.y - 62 * s, badgeText, doorColor);
+        break;
+      }
+
+      case 'coffee_machine': {
+        drawOvalShadow(ctx, pos.x, pos.y + 8 * s, 28 * s, 11 * s, 0.28);
+        inkRoundRect(ctx, pos.x - 22 * s, pos.y - 44 * s, 44 * s, 50 * s, 7 * s, {
+          fill: '#78350f',
+          stroke: INK,
+          lineWidth: 2.8,
+          shadowShade: '#451a03',
+        });
+        inkRoundRect(ctx, pos.x - 16 * s, pos.y - 37 * s, 32 * s, 18 * s, 4 * s, {
+          fill: '#fef3c7',
+          stroke: INK,
+          lineWidth: 2.2,
+        });
+        inkCircle(ctx, pos.x + 12 * s, pos.y - 40 * s, 4 * s, {
+          fill: obj.state === 'ready' ? '#22c55e' : '#f59e0b',
+          stroke: INK,
+          lineWidth: 1.8,
+        });
+        if (obj.state === 'ready') {
+          const p = (this.elapsedSec * 1.4) % 1;
+          ctx.save();
+          ctx.globalAlpha = 1 - p;
+          ctx.strokeStyle = '#fffbeb';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(pos.x, pos.y - 48 * s - p * 14 * s);
+          ctx.quadraticCurveTo(
+            pos.x + 5 * s,
+            pos.y - 54 * s - p * 14 * s,
+            pos.x - 2 * s,
+            pos.y - 61 * s - p * 14 * s
+          );
+          ctx.stroke();
+          ctx.restore();
+        }
+        this.drawObjectTag(
+          ctx,
+          pos.x,
+          pos.y - 56 * s,
+          obj.state === 'ready' ? '☕ 冰美式 [E]' : '⏳ 冲泡冷却',
+          obj.state === 'ready' ? '#fde68a' : '#e2e8f0'
+        );
+        break;
+      }
+
+      case 'pro_desk': {
+        drawOvalShadow(ctx, pos.x, pos.y + 10 * s, 48 * s, 17 * s, 0.32);
+        const offline = obj.state === 'cut_offline';
+        inkRoundRect(ctx, pos.x - 42 * s, pos.y - 18 * s, 84 * s, 32 * s, 7 * s, {
+          fill: offline ? '#334155' : '#0f766e',
+          stroke: INK,
+          lineWidth: 3,
+        });
+        inkRoundRect(ctx, pos.x - 30 * s, pos.y - 46 * s, 60 * s, 30 * s, 6 * s, {
+          fill: offline ? '#1e293b' : '#134e4a',
+          stroke: offline ? '#ef4444' : '#facc15',
+          lineWidth: 3,
+        });
+        ctx.fillStyle = offline ? '#ef4444' : '#fde047';
+        ctx.font = `900 ${Math.round(12 * s)}px "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(offline ? 'ERR 429' : 'PRO AI', pos.x, pos.y - 31 * s);
+        this.drawObjectTag(
+          ctx,
+          pos.x,
+          pos.y - 58 * s,
+          offline ? '✂️ 算力断网' : '⚡ PRO 共享机 [E]',
+          offline ? '#fecaca' : '#fef08a'
+        );
+        break;
+      }
+
+      case 'elevator': {
+        drawOvalShadow(ctx, pos.x, pos.y + 10 * s, 56 * s, 18 * s, 0.28);
+        const isOpen = obj.state === 'countdown_open' || obj.state === 'fast_closing';
+        const openGap = isOpen ? 18 * s : 1.5 * s;
+
+        drawHazardStripes(
+          ctx,
+          pos.x - 52 * s,
+          pos.y - 68 * s,
+          104 * s,
+          74 * s,
+          10,
+          '#facc15',
+          '#1e293b'
+        );
+        inkRoundRect(ctx, pos.x - 52 * s, pos.y - 68 * s, 104 * s, 74 * s, 8 * s, {
+          stroke: INK,
+          lineWidth: 3.4,
+        });
+
+        inkRoundRect(ctx, pos.x - 42 * s, pos.y - 58 * s, 84 * s, 60 * s, 4 * s, {
+          fill: isOpen ? '#14532d' : '#0f172a',
+          stroke: INK,
+          lineWidth: 2.6,
+        });
+
+        const leafW = Math.max(8 * s, 40 * s - openGap);
+        inkRoundRect(ctx, pos.x - 41 * s, pos.y - 57 * s, leafW, 58 * s, 2, {
+          fill: '#94a3b8',
+          stroke: INK,
+          lineWidth: 2.4,
+          highlight: '#cbd5e1',
+        });
+        inkRoundRect(ctx, pos.x + 41 * s - leafW, pos.y - 57 * s, leafW, 58 * s, 2, {
+          fill: '#94a3b8',
+          stroke: INK,
+          lineWidth: 2.4,
+          highlight: '#cbd5e1',
+        });
+
+        const cap = obj.capacity ?? 3;
+        const boardedCount = obj.boardedIds?.length ?? 0;
+        for (let i = 0; i < cap; i++) {
+          inkCircle(ctx, pos.x + (i - 1) * 14 * s, pos.y - 76 * s, 5 * s, {
+            fill: i < boardedCount ? '#22c55e' : isOpen ? '#fde047' : '#475569',
+            stroke: INK,
+            lineWidth: 2,
+          });
+        }
+
+        const label =
+          obj.state === 'closed'
+            ? '⏳ 18:00 锁定'
+            : obj.state === 'fast_closing'
+              ? '🚨 急关门！[E]'
+              : obj.state === 'departed'
+                ? '🚪 已关门'
+                : `🟢 撤离 [${boardedCount}/${cap}]`;
+        this.drawObjectTag(ctx, pos.x, pos.y - 92 * s, label, isOpen ? '#bbf7d0' : '#e2e8f0');
+        break;
+      }
+    }
+  }
+
+  private drawObjectTag(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    text: string,
+    bgColor: string
+  ): void {
+    ctx.save();
+    ctx.font = 'bold 11px "Segoe UI", sans-serif';
+    const w = Math.max(66, ctx.measureText(text).width + 16);
+    inkRoundRect(ctx, cx - w / 2, cy - 10, w, 20, 7, {
+      fill: bgColor,
+      stroke: INK,
+      lineWidth: 2.2,
+    });
+    ctx.fillStyle = INK;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, cx, cy);
+    ctx.restore();
   }
 
   dispose(): void {
-    this.renderer.dispose();
+    this.resizeObserver?.disconnect();
+    window.removeEventListener('resize', this.onWindowResize);
   }
 }

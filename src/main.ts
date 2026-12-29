@@ -3,7 +3,6 @@ import { GameSimulation } from './core/gameState.ts';
 import { WorldRenderer } from './scene/WorldRenderer.ts';
 import { HudOverlay, type StartConfig } from './ui/HudOverlay.ts';
 
-const gameRoot = document.getElementById('game-root')!;
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud-root')!;
 
@@ -12,14 +11,7 @@ const renderer = new WorldRenderer(canvas, sim.state);
 let matchActive = false;
 let awardsShown = false;
 
-const keysDown = new Set<string>();
-
-const triggerShake = () => {
-  renderer.triggerShake(0.25);
-  gameRoot.classList.remove('shake');
-  void gameRoot.offsetWidth;
-  gameRoot.classList.add('shake');
-};
+const triggerShake = () => renderer.triggerShake(0.28);
 
 const hud = new HudOverlay(hudRoot, {
   onUseSlot: (slotIndex) => {
@@ -30,15 +22,22 @@ const hud = new HudOverlay(hudRoot, {
     if (!matchActive) return;
     sim.dispatch({ type: 'DROP_ITEM', actorId: 'player', slotIndex: 0 });
   },
-  onRestartClick: () => openRoleSetup(),
-  onTriggerScreenShake: triggerShake
+  onInteractClick: () => {
+    if (!matchActive) return;
+    sim.dispatch({ type: 'INTERACT', actorId: 'player' });
+  },
+  onRestartClick: () => {
+    matchActive = false;
+    hud.openStartModal(startNewMatch);
+  },
+  onTriggerScreenShake: triggerShake,
 });
 
 function startNewMatch(cfg: StartConfig): void {
   sim = new GameSimulation({
     playerRoleId: cfg.roleId,
     activeModifiers: cfg.modifiers,
-    mvpOnlyItems: cfg.mvpOnlyItems
+    mvpOnlyItems: cfg.mvpOnlyItems,
   });
   renderer.resetMatch(sim.state);
   hud.bindSimulation(sim, triggerShake);
@@ -46,66 +45,69 @@ function startNewMatch(cfg: StartConfig): void {
   awardsShown = false;
 }
 
-function openRoleSetup(): void {
-  matchActive = false;
-  document.body.classList.remove('overheat');
-  hud.openStartModal((cfg) => startNewMatch(cfg));
+hud.openStartModal(startNewMatch);
+
+// Keyboard Input
+const pressedKeys = new Set<string>();
+
+function syncMoveDirection(): void {
+  if (!matchActive) return;
+  let dx = 0;
+  let dz = 0;
+  if (pressedKeys.has('w') || pressedKeys.has('arrowup')) dz -= 1;
+  if (pressedKeys.has('s') || pressedKeys.has('arrowdown')) dz += 1;
+  if (pressedKeys.has('a') || pressedKeys.has('arrowleft')) dx -= 1;
+  if (pressedKeys.has('d') || pressedKeys.has('arrowright')) dx += 1;
+  sim.dispatch({ type: 'MOVE', actorId: 'player', dir: { x: dx, z: dz } });
 }
 
-window.addEventListener('resize', () => renderer.resize());
-
-window.addEventListener('keydown', (ev) => {
-  const key = ev.key.toLowerCase();
-  keysDown.add(key);
-
-  if (!matchActive || sim.state.ended) return;
+window.addEventListener('keydown', (e) => {
+  const key = e.key.toLowerCase();
+  if (key === 'tab') {
+    e.preventDefault();
+    hud.toggleColleaguesDrawer();
+    return;
+  }
+  if (!matchActive) return;
 
   if (key === 'e' || key === ' ') {
-    ev.preventDefault();
+    e.preventDefault();
     sim.dispatch({ type: 'INTERACT', actorId: 'player' });
-  } else if (key === '1') {
-    sim.dispatch({ type: 'USE_ITEM', actorId: 'player', slotIndex: 0 });
-  } else if (key === '2') {
-    sim.dispatch({ type: 'USE_ITEM', actorId: 'player', slotIndex: 1 });
-  } else if (key === '3') {
-    sim.dispatch({ type: 'USE_ITEM', actorId: 'player', slotIndex: 2 });
-  } else if (key === 'g') {
+    return;
+  }
+  if (key === '1' || key === '2' || key === '3') {
+    sim.dispatch({ type: 'USE_ITEM', actorId: 'player', slotIndex: Number(key) - 1 });
+    return;
+  }
+  if (key === 'g') {
     sim.dispatch({ type: 'DROP_ITEM', actorId: 'player', slotIndex: 0 });
+    return;
+  }
+
+  pressedKeys.add(key);
+  syncMoveDirection();
+});
+
+window.addEventListener('keyup', (e) => {
+  const key = e.key.toLowerCase();
+  if (pressedKeys.delete(key)) {
+    syncMoveDirection();
   }
 });
 
-window.addEventListener('keyup', (ev) => {
-  keysDown.delete(ev.key.toLowerCase());
-});
-
+// Main Frame Loop
 let lastTime = performance.now();
-let accumulator = 0;
-const FIXED_DT = 1 / 60;
-
 function frame(now: number): void {
   const delta = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
 
   if (matchActive) {
-    let dx = 0;
-    let dz = 0;
-    if (keysDown.has('w') || keysDown.has('arrowup')) dz -= 1;
-    if (keysDown.has('s') || keysDown.has('arrowdown')) dz += 1;
-    if (keysDown.has('a') || keysDown.has('arrowleft')) dx -= 1;
-    if (keysDown.has('d') || keysDown.has('arrowright')) dx += 1;
-    sim.dispatch({ type: 'MOVE', actorId: 'player', dir: { x: dx, z: dz } });
-
-    accumulator += delta;
-    while (accumulator >= FIXED_DT) {
-      sim.step(FIXED_DT);
-      accumulator -= FIXED_DT;
-    }
-
+    sim.step(delta);
     if (sim.state.ended && !awardsShown) {
       awardsShown = true;
       matchActive = false;
       const escapedIds = sim.state.actors.filter((a) => a.escaped).map((a) => a.id);
-      hud.openAwardsModal(escapedIds, sim.state.awards, openRoleSetup);
+      hud.openAwardsModal(escapedIds, sim.state.awards, () => hud.openStartModal(startNewMatch));
     }
   }
 
@@ -114,5 +116,4 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
-openRoleSetup();
 requestAnimationFrame(frame);

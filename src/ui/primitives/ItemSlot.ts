@@ -1,4 +1,5 @@
 import type { ItemDefinition } from '../../core/types.ts';
+import { getItemSvgMarkup } from '../../scene/comicIcons.ts';
 
 export class ItemSlot {
   readonly el: HTMLButtonElement;
@@ -19,6 +20,7 @@ export class ItemSlot {
     this.hotkeyEl.textContent = hotkeyLabel;
 
     this.iconHost = document.createElement('div');
+    this.iconHost.className = 'slot-icon-host';
     this.nameEl = document.createElement('span');
     this.nameEl.className = 'slot-name';
     this.cdEl = document.createElement('div');
@@ -44,20 +46,7 @@ export class ItemSlot {
         this.el.dataset.rarity = item.rarity;
         this.el.title = `${item.name}：${item.summary}`;
         this.nameEl.textContent = item.name;
-
-        const img = document.createElement('img');
-        img.className = 'slot-icon';
-        img.alt = item.name;
-        img.src = `/assets/${item.iconPath}`;
-        img.onerror = () => {
-          this.iconHost.innerHTML = '';
-          const mono = document.createElement('div');
-          mono.className = 'slot-monogram';
-          mono.style.backgroundColor = item.fallbackColor;
-          mono.textContent = item.name.slice(0, 2);
-          this.iconHost.appendChild(mono);
-        };
-        this.iconHost.appendChild(img);
+        this.iconHost.innerHTML = getItemSvgMarkup(item.id);
       }
     }
 

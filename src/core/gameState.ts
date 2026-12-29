@@ -22,9 +22,9 @@ import {
   ITEM_SPAWN_PADS,
   SCENE_OBJECT_BLUEPRINTS,
   WORKER_SPAWN_POINTS,
-  clampToOffice,
   distance
 } from './mapLayout.ts';
+import { resolveTileMovement } from './tileCollision.ts';
 import type { ActorState, MatchState, SceneObjectState } from './stateTypes.ts';
 import type { AwardResult, PlayerCommand, RoleId } from './types.ts';
 
@@ -144,6 +144,7 @@ export class GameSimulation {
       activeModifiers,
       silenceTimerSec: 0,
       nextSilenceInSec: silenceMod?.periodicSilenceIntervalSec ?? 0,
+      blackoutTimerSec: 0,
       hitStopSec: 0,
       actors,
       boss: {
@@ -341,6 +342,7 @@ export class GameSimulation {
       }
       obj.state = 'cooldown';
       obj.stateTimerSec = 20;
+      this.state.blackoutTimerSec = 4.5;
       this.bus.emit({
         type: 'SCENE_STATE_CHANGED',
         objectId: obj.id,
@@ -383,6 +385,9 @@ export class GameSimulation {
 
     this.state.elapsedSec += dt;
     this.state.timeRemainingSec = Math.max(0, this.state.matchDurationSec - this.state.elapsedSec);
+    if (this.state.blackoutTimerSec > 0) {
+      this.state.blackoutTimerSec = Math.max(0, this.state.blackoutTimerSec - dt);
+    }
 
     const ratio = this.state.elapsedSec / this.state.matchDurationSec;
     this.state.phase = ratio >= 2 / 3 ? 3 : ratio >= 1 / 3 ? 2 : 1;
@@ -568,7 +573,7 @@ export class GameSimulation {
 
       if (actor.controls.slipSec > 0) {
         actor.controls.slipSec = Math.max(0, actor.controls.slipSec - dt);
-        actor.position = clampToOffice({
+        actor.position = resolveTileMovement(actor.position, {
           x: actor.position.x + actor.controls.slipDir.x * 5.2 * dt,
           z: actor.position.z + actor.controls.slipDir.z * 5.2 * dt
         });
@@ -576,7 +581,7 @@ export class GameSimulation {
       } else if (actor.isCrazy) {
         const angle = this.state.elapsedSec * 3.1 + actor.id.charCodeAt(0);
         const speed = 3.6;
-        actor.position = clampToOffice({
+        actor.position = resolveTileMovement(actor.position, {
           x: actor.position.x + Math.cos(angle) * speed * dt,
           z: actor.position.z + Math.sin(angle) * speed * dt
         });
@@ -585,7 +590,7 @@ export class GameSimulation {
         const moving = Math.hypot(actor.moveInput.x, actor.moveInput.z) > 0.01;
         if (moving) {
           const baseSpeed = 4.2 * role.moveSpeedMult * actor.controls.slowMult;
-          actor.position = clampToOffice({
+          actor.position = resolveTileMovement(actor.position, {
             x: actor.position.x + actor.moveInput.x * baseSpeed * dt,
             z: actor.position.z + actor.moveInput.z * baseSpeed * dt
           });

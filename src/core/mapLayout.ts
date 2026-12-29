@@ -100,17 +100,17 @@ export const WORKER_SPAWN_POINTS: readonly Vec2[] = [
 
 export const BOSS_PATROL_WAYPOINTS: readonly Vec2[] = [
   { x: -1.4, z: -6.8 },
-  { x: -9.0, z: -4.2 },
+  { x: -8.5, z: -5.2 },
   { x: -9.2, z: 2.8 },
   { x: 8.6, z: 6.0 },
   { x: 8.6, z: -4.4 }
 ];
 
 export const ITEM_SPAWN_PADS: readonly Vec2[] = [
-  { x: -8.8, z: -4.4 },
+  { x: -8.8, z: -5.4 },
   { x: 0.4, z: -6.0 },
   { x: 7.4, z: -4.4 },
-  { x: 11.4, z: -1.2 },
+  { x: 11.4, z: -2.4 },
   { x: -12.6, z: 0.2 },
   { x: -6.8, z: 8.4 },
   { x: 1.6, z: 8.4 },

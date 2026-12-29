@@ -1,13 +1,15 @@
 import { getItemOrThrow, getRoleOrThrow } from '../data/registry.ts';
 import type { EffectContext } from './itemEffects.ts';
 import { applyHeatDelta, scatterActorItems, syncActorVisualSlots } from './itemEffects.ts';
-import { BOSS_PATROL_WAYPOINTS, clampToOffice, distance } from './mapLayout.ts';
+import { BOSS_PATROL_WAYPOINTS, distance } from './mapLayout.ts';
+import { resolveTileMovement, steerAroundWalls } from './tileCollision.ts';
 import type { ActorState, MatchState, SceneObjectState } from './stateTypes.ts';
 import type { PlayerCommand, Vec2 } from './types.ts';
 
 function dirTowards(from: Vec2, to: Vec2): Vec2 {
-  const dx = to.x - from.x;
-  const dz = to.z - from.z;
+  const goal = steerAroundWalls(from, to);
+  const dx = goal.x - from.x;
+  const dz = goal.z - from.z;
   const len = Math.hypot(dx, dz);
   if (len < 0.05) return { x: 0, z: 0 };
   return { x: dx / len, z: dz / len };
@@ -153,7 +155,7 @@ export function stepBoss(ctx: EffectContext, dt: number): void {
     boss.slipSec = Math.max(0, boss.slipSec - dt);
     boss.anim = 'slip_fall';
     const slideSpeed = 6.2;
-    boss.position = clampToOffice({
+    boss.position = resolveTileMovement(boss.position, {
       x: boss.position.x + boss.slipDir.x * slideSpeed * dt,
       z: boss.position.z + boss.slipDir.z * slideSpeed * dt
     });
@@ -213,7 +215,7 @@ export function stepBoss(ctx: EffectContext, dt: number): void {
   const dir = dirTowards(boss.position, moveGoal);
   const speed = 2.6 * boss.speedMult * (state.phase === 3 ? 1.2 : 1.0);
   boss.facing = dir.x === 0 && dir.z === 0 ? boss.facing : dir;
-  boss.position = clampToOffice({
+  boss.position = resolveTileMovement(boss.position, {
     x: boss.position.x + dir.x * speed * dt,
     z: boss.position.z + dir.z * speed * dt
   });

@@ -1,8 +1,8 @@
-import { INK, inkCircle, inkRoundRect } from './inkPrimitives.ts';
+import { PAL } from '../pixel/palette.ts';
 
 /**
- * Hand-inked 2D comic VFX overlay (paper bursts, electric surges, water ripples,
- * golden pie-chart synergy rings, sticky-note mask shatter, and comic callout bursts).
+ * Pixel-snapped 2D comic VFX overlay (A4 paper bursts, pixel electric arcs,
+ * water ripples, golden synergy rings, sticky-note mask shatter, and pixel banners).
  */
 
 export type ScreenProjectFn = (wx: number, wy: number, wz: number) => { x: number; y: number };
@@ -14,8 +14,6 @@ interface Particle {
   vx: number;
   vz: number;
   vy: number;
-  rot: number;
-  vRot: number;
   life: number;
   maxLife: number;
   kind: 'paper' | 'spark' | 'droplet' | 'shard' | 'star';
@@ -48,7 +46,7 @@ export class VfxLayer {
   private readonly rings: RingWave[] = [];
   private readonly popups: ComicPopup[] = [];
   private screenFlashSec = 0;
-  private screenFlashColor = 'rgba(56, 189, 248, 0.25)';
+  private screenFlashColor = 'rgba(110, 196, 232, 0.25)';
 
   clear(): void {
     this.particles.length = 0;
@@ -68,24 +66,20 @@ export class VfxLayer {
         vx: Math.cos(ang) * spd,
         vz: Math.sin(ang) * spd * 0.85,
         vy: 1.8 + Math.random() * 2.2,
-        rot: Math.random() * Math.PI * 2,
-        vRot: (Math.random() - 0.5) * 10,
         life: 0.85 + Math.random() * 0.35,
         maxLife: 1.2,
         kind: 'paper',
-        color: '#fffbeb',
-        size: 11,
+        color: PAL.W,
+        size: 9,
       });
     }
-    this.spawnComicBurst(wx, wz, 'KPI +12! 卡纸爆飞!', '#38bdf8');
+    this.spawnComicBurst(wx, wz, 'KPI +12! 卡纸爆飞!', PAL.B2);
   }
 
   spawnElectricSurge(wx: number, wz: number, isError429 = false): void {
     this.screenFlashSec = isError429 ? 0.35 : 0.45;
-    this.screenFlashColor = isError429
-      ? 'rgba(239, 68, 68, 0.28)'
-      : 'rgba(34, 211, 238, 0.26)';
-    const col = isError429 ? '#ef4444' : '#22d3ee';
+    this.screenFlashColor = isError429 ? 'rgba(239, 68, 68, 0.28)' : 'rgba(94, 234, 212, 0.26)';
+    const col = isError429 ? PAL.R2 : PAL.T1;
     this.rings.push({
       wx,
       wz,
@@ -105,17 +99,15 @@ export class VfxLayer {
         vx: Math.cos(ang) * spd,
         vz: Math.sin(ang) * spd,
         vy: 1.2 + Math.random() * 1.5,
-        rot: ang,
-        vRot: 8,
         life: 0.55,
         maxLife: 0.55,
         kind: 'spark',
-        color: i % 2 === 0 ? '#fde047' : col,
-        size: 8,
+        color: i % 2 === 0 ? PAL.Y2 : col,
+        size: 6,
       });
     }
     if (!isError429) {
-      this.spawnComicBurst(wx, wz, '⚡ 重启成功 +350 Token!', '#22d3ee');
+      this.spawnComicBurst(wx, wz, '⚡ 跳闸停电 +350 Token!', PAL.T1);
     }
   }
 
@@ -128,7 +120,7 @@ export class VfxLayer {
         maxRadiusM: 3.6 + k * 0.8,
         life: 0.75,
         maxLife: 0.75,
-        color: '#38bdf8',
+        color: PAL.B2,
       });
     }
     for (let i = 0; i < 12; i++) {
@@ -141,16 +133,14 @@ export class VfxLayer {
         vx: Math.cos(ang) * spd,
         vz: Math.sin(ang) * spd,
         vy: 2.2 + Math.random() * 1.2,
-        rot: 0,
-        vRot: 0,
         life: 0.65,
         maxLife: 0.65,
         kind: 'droplet',
-        color: '#7dd3fc',
+        color: PAL.B1,
         size: 6,
       });
     }
-    this.spawnComicBurst(wx, wz, '💧 吃瓜降压 -18!', '#38bdf8');
+    this.spawnComicBurst(wx, wz, '💧 吃瓜降压 -18!', PAL.B1);
   }
 
   spawnGoldSynergyWave(wx: number, wz: number, text = '🥧 画大饼群体+10 KPI!'): void {
@@ -161,7 +151,7 @@ export class VfxLayer {
       maxRadiusM: 5.5,
       life: 0.9,
       maxLife: 0.9,
-      color: '#facc15',
+      color: PAL.Y2,
     });
     for (let i = 0; i < 12; i++) {
       const ang = (Math.PI * 2 * i) / 12;
@@ -172,16 +162,14 @@ export class VfxLayer {
         vx: Math.cos(ang) * 2.6,
         vz: Math.sin(ang) * 2.6,
         vy: 1.8,
-        rot: ang,
-        vRot: 5,
         life: 0.75,
         maxLife: 0.75,
         kind: 'star',
-        color: '#fde047',
-        size: 7,
+        color: PAL.Y1,
+        size: 6,
       });
     }
-    this.spawnComicBurst(wx, wz, text, '#fde047');
+    this.spawnComicBurst(wx, wz, text, PAL.Y1);
   }
 
   spawnMaskShatter(wx: number, wz: number): void {
@@ -195,13 +183,11 @@ export class VfxLayer {
         vx: Math.cos(ang) * spd,
         vz: Math.sin(ang) * spd,
         vy: 2.0 + Math.random(),
-        rot: Math.random() * Math.PI,
-        vRot: (Math.random() - 0.5) * 14,
         life: 0.7,
         maxLife: 0.7,
         kind: 'shard',
-        color: '#fef08a',
-        size: 9,
+        color: PAL.Y1,
+        size: 7,
       });
     }
   }
@@ -235,7 +221,7 @@ export class VfxLayer {
       ctx.restore();
     }
 
-    // Expanding ground rings
+    // Crisp pixelated rectangle rings
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i]!;
       r.life -= dt;
@@ -244,19 +230,23 @@ export class VfxLayer {
         continue;
       }
       const prog = 1 - r.life / r.maxLife;
-      const rad = (r.radiusM + (r.maxRadiusM - r.radiusM) * prog) * pxPerM;
+      const rad = Math.round((r.radiusM + (r.maxRadiusM - r.radiusM) * prog) * pxPerM);
       const p = toScreen(r.wx, 0, r.wz);
       ctx.save();
       ctx.globalAlpha = 1 - prog;
       ctx.strokeStyle = r.color;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y, rad, rad * 0.58, 0, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(
+        Math.round(p.x - rad),
+        Math.round(p.y - rad * 0.6),
+        rad * 2,
+        Math.round(rad * 1.2)
+      );
       ctx.restore();
     }
 
-    // Particles
+    // Pixel particles (integer-snapped blocks)
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i]!;
       pt.life -= dt;
@@ -268,43 +258,17 @@ export class VfxLayer {
       pt.wz += pt.vz * dt;
       pt.wy = Math.max(0, pt.wy + pt.vy * dt);
       pt.vy -= 5.8 * dt;
-      pt.rot += pt.vRot * dt;
 
       const sp = toScreen(pt.wx, pt.wy, pt.wz);
-      const alpha = Math.min(1, (pt.life / pt.maxLife) * 1.4);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(sp.x, sp.y);
-      ctx.rotate(pt.rot);
-
-      if (pt.kind === 'paper' || pt.kind === 'shard') {
-        inkRoundRect(ctx, -pt.size * 0.55, -pt.size * 0.4, pt.size * 1.1, pt.size * 0.8, 2, {
-          fill: pt.color,
-          stroke: INK,
-          lineWidth: 1.8,
-        });
-      } else if (pt.kind === 'spark') {
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.moveTo(-pt.size, 0);
-        ctx.lineTo(0, -pt.size * 0.45);
-        ctx.lineTo(pt.size, 0);
-        ctx.stroke();
-        ctx.strokeStyle = pt.color;
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-      } else {
-        inkCircle(ctx, 0, 0, pt.size * 0.55, {
-          fill: pt.color,
-          stroke: INK,
-          lineWidth: 1.6,
-        });
-      }
-      ctx.restore();
+      const sx = Math.round(sp.x - pt.size / 2);
+      const sy = Math.round(sp.y - pt.size / 2);
+      ctx.fillStyle = PAL.K;
+      ctx.fillRect(sx - 2, sy - 2, pt.size + 4, pt.size + 4);
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(sx, sy, pt.size, pt.size);
     }
 
-    // Comic impact popups
+    // Pixel-framed floating impact banners
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const pop = this.popups[i]!;
       pop.life -= dt;
@@ -315,18 +279,21 @@ export class VfxLayer {
       pop.wy += dt * 0.9;
       const sp = toScreen(pop.wx, pop.wy, pop.wz);
       ctx.save();
-      ctx.globalAlpha = Math.min(1, pop.life * 2.2);
-      ctx.font = '950 13px "Segoe UI", sans-serif';
-      const w = Math.max(82, ctx.measureText(pop.text).width + 18);
-      inkRoundRect(ctx, sp.x - w / 2, sp.y - 13, w, 26, 9, {
-        fill: pop.color,
-        stroke: INK,
-        lineWidth: 2.6,
-      });
-      ctx.fillStyle = INK;
+      ctx.font = 'bold 12px monospace, "Segoe UI", sans-serif';
+      const w = Math.max(84, Math.ceil(ctx.measureText(pop.text).width + 16));
+      const bx = Math.round(sp.x - w / 2);
+      const by = Math.round(sp.y - 12);
+      ctx.fillStyle = PAL.K;
+      ctx.fillRect(bx + 3, by + 3, w, 24);
+      ctx.fillStyle = pop.color;
+      ctx.fillRect(bx, by, w, 24);
+      ctx.strokeStyle = PAL.K;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(bx, by, w, 24);
+      ctx.fillStyle = PAL.K;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(pop.text, sp.x, sp.y);
+      ctx.fillText(pop.text, Math.round(sp.x), Math.round(sp.y));
       ctx.restore();
     }
   }

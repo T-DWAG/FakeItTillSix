@@ -130,6 +130,7 @@ export interface MatchState {
   activeModifiers: string[];
   silenceTimerSec: number;
   nextSilenceInSec: number;
+  blackoutTimerSec: number;
   hitStopSec: number;
   actors: ActorState[];
   boss: BossState;

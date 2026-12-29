@@ -1,12 +1,15 @@
-import { OFFICE_BOUNDS, OFFICE_ZONES, distance } from '../core/mapLayout.ts';
+import { OFFICE_BOUNDS, distance } from '../core/mapLayout.ts';
 import type { GameSimulation } from '../core/gameState.ts';
 import type { ActorState, MatchState, SceneObjectState } from '../core/stateTypes.ts';
+import { TILE_COLS, TILE_ROWS, getTileAt, isSolidTile } from '../core/tileCollision.ts';
 import type { AwardResult, GameEvent, RoleId } from '../core/types.ts';
 import {
   getHallucinationOrThrow,
   getItemOrThrow,
   getModifierOrThrow,
 } from '../data/registry.ts';
+import { PAL } from '../pixel/palette.ts';
+import { getInteractPixelDataUrl } from '../pixel/pixelSprites.ts';
 import { ItemSlot } from './primitives/ItemSlot.ts';
 import { ModalCard } from './primitives/ModalCard.ts';
 import { WorldToastLayer, type WorldToastProjector } from './primitives/WorldToast.ts';
@@ -45,18 +48,16 @@ export class HudOverlay {
 
   private alertTimer = 0;
   private alertText = '';
-  private colleaguesExpanded = false; // Collapsed by default like GGD; toggled via Tab
+  private colleaguesExpanded = false;
   private unsubBus: (() => void) | null = null;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
     this.root = container;
     this.root.innerHTML = '';
 
-    // ---- TOP ROW ----
     const topRow = document.createElement('div');
     topRow.className = 'hud-top';
 
-    // Top-Left: Stopwatch + Title + Red Heat Bar + Mini Stat Pills (exact reference look)
     const topLeftStack = document.createElement('div');
     topLeftStack.className = 'top-left-stack';
 
@@ -66,16 +67,10 @@ export class HudOverlay {
     const stopwatchWrap = document.createElement('div');
     stopwatchWrap.className = 'stopwatch-wrap';
     stopwatchWrap.innerHTML = `
-      <svg class="stopwatch-svg" viewBox="0 0 80 80">
-        <rect x="33" y="2" width="14" height="8" rx="3" fill="#ef4444" stroke="#181c24" stroke-width="3"/>
-        <line x1="40" y1="10" x2="40" y2="15" stroke="#181c24" stroke-width="4"/>
-        <path d="M58 14 L63 19" stroke="#181c24" stroke-width="4" stroke-linecap="round"/>
-        <circle cx="40" cy="45" r="31" fill="#cbd5e1" stroke="#181c24" stroke-width="3.5"/>
-        <circle cx="40" cy="45" r="24" fill="#f8fafc" stroke="#181c24" stroke-width="2.5"/>
-        <line x1="40" y1="23" x2="40" y2="27" stroke="#181c24" stroke-width="2.5"/>
-        <line x1="62" y1="45" x2="58" y2="45" stroke="#dc2626" stroke-width="2.5"/>
-        <line x1="40" y1="67" x2="40" y2="63" stroke="#181c24" stroke-width="2.5"/>
-        <line x1="18" y1="45" x2="22" y2="45" stroke="#181c24" stroke-width="2.5"/>
+      <svg class="stopwatch-svg" viewBox="0 0 24 24" shape-rendering="crispEdges">
+        <rect x="9" y="1" width="6" height="3" fill="#ef4444" stroke="#181425" stroke-width="1.2"/>
+        <rect x="3" y="4" width="18" height="18" fill="#94a3b8" stroke="#181425" stroke-width="1.5"/>
+        <rect x="5" y="6" width="14" height="14" fill="#fffcf5" stroke="#181425" stroke-width="1"/>
       </svg>
     `;
     this.stopwatchDigitalEl = document.createElement('div');
@@ -115,7 +110,7 @@ export class HudOverlay {
 
     this.tokenPillEl = document.createElement('span');
     this.tokenPillEl.className = 'mini-pill';
-    this.tokenPillEl.textContent = '池 2000';
+    this.tokenPillEl.textContent = 'Token 2000';
 
     const restartBtn = document.createElement('button');
     restartBtn.type = 'button';
@@ -130,25 +125,24 @@ export class HudOverlay {
 
     this.alertStripEl = document.createElement('div');
     this.alertStripEl.className = 'oni-alert-strip';
-    this.alertStripEl.textContent = '🚨 429 限流！';
 
     topLeftStack.append(stopwatchRow, miniStats, this.modPillsEl, this.alertStripEl);
 
-    // Top-Right: Green-rimmed GGD Round Minimap + [Tab] Keycap + Collapsible Colleagues Drawer
+    // Top-Right Pixel Tactical Minimap + [Tab] Colleague Panel
     const topRightCluster = document.createElement('div');
     topRightCluster.className = 'top-right-cluster';
 
     const minimapWrap = document.createElement('div');
     minimapWrap.className = 'minimap-wrap';
 
-    const minimapRing = document.createElement('div');
-    minimapRing.className = 'minimap-ring';
+    const minimapFrame = document.createElement('div');
+    minimapFrame.className = 'minimap-ring';
     const mmCanvas = document.createElement('canvas');
-    mmCanvas.className = 'minimap-canvas';
-    mmCanvas.width = 160;
-    mmCanvas.height = 160;
+    mmCanvas.className = 'minimap-canvas pixel-art';
+    mmCanvas.width = TILE_COLS * 4; // 128
+    mmCanvas.height = TILE_ROWS * 4; // 88
     this.minimapCtx = mmCanvas.getContext('2d');
-    minimapRing.appendChild(mmCanvas);
+    minimapFrame.appendChild(mmCanvas);
 
     const tabCap = document.createElement('button');
     tabCap.type = 'button';
@@ -156,7 +150,7 @@ export class HudOverlay {
     tabCap.textContent = 'Tab';
     tabCap.title = '展开/收起同事状态';
     tabCap.addEventListener('click', () => this.toggleColleaguesDrawer());
-    minimapWrap.append(minimapRing, tabCap);
+    minimapWrap.append(minimapFrame, tabCap);
 
     this.colleaguesCardEl = document.createElement('div');
     this.colleaguesCardEl.className = 'hud-card colleagues-panel collapsed';
@@ -173,7 +167,7 @@ export class HudOverlay {
     topRightCluster.append(minimapWrap, this.colleaguesCardEl);
     topRow.append(topLeftStack, topRightCluster);
 
-    // ---- BOTTOM ROW ----
+    // Bottom Row
     const bottomRow = document.createElement('div');
     bottomRow.className = 'hud-bottom';
 
@@ -205,8 +199,7 @@ export class HudOverlay {
     const interactBtn = document.createElement('button');
     interactBtn.type = 'button';
     interactBtn.className = 'action-circle-btn hud-interactive';
-    interactBtn.innerHTML =
-      '<img src="/assets/art/icon_action_interact.png" alt="交互" /><span class="slot-hotkey">E</span>';
+    interactBtn.innerHTML = `<img class="pixel-art" src="${getInteractPixelDataUrl(4)}" alt="交互" /><span class="slot-hotkey">E</span>`;
     interactBtn.title = '交互工位 / 厕所 / 咖啡机 / 电梯 (E / Space)';
     interactBtn.addEventListener('click', callbacks.onInteractClick);
 
@@ -323,6 +316,9 @@ export class HudOverlay {
     if (this.alertTimer > 0) {
       this.alertStripEl.textContent = this.alertText;
       this.alertStripEl.classList.add('visible');
+    } else if (state.blackoutTimerSec > 0) {
+      this.alertStripEl.textContent = `⚡ 全楼跳闸停电！摸黑中 (${state.blackoutTimerSec.toFixed(1)}s)`;
+      this.alertStripEl.classList.add('visible');
     } else if (bossAlert) {
       this.alertStripEl.textContent = '👀 警告：老板正在朝你巡检！';
       this.alertStripEl.classList.add('visible');
@@ -330,7 +326,6 @@ export class HudOverlay {
       this.alertStripEl.classList.remove('visible');
     }
 
-    // 17:57 -> 18:00 inside stopwatch
     const totalSecondsFromFive = 17 * 3600 + 57 * 60 + Math.floor(state.elapsedSec);
     const hh = String(Math.floor(totalSecondsFromFive / 3600)).padStart(2, '0');
     const mm = String(Math.floor((totalSecondsFromFive % 3600) / 60)).padStart(2, '0');
@@ -400,62 +395,48 @@ export class HudOverlay {
   private drawMinimap(state: MatchState): void {
     const ctx = this.minimapCtx;
     if (!ctx) return;
-    const w = ctx.canvas.width;
-    const h = ctx.canvas.height;
-    ctx.clearRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = false;
+    const cell = 4;
 
-    // Light mint-teal tactical schematic matching reference minimap
-    ctx.fillStyle = '#91bfa2';
-    ctx.fillRect(0, 0, w, h);
-
-    const worldW = OFFICE_BOUNDS.maxX - OFFICE_BOUNDS.minX;
-    const worldH = OFFICE_BOUNDS.maxZ - OFFICE_BOUNDS.minZ;
-    const pad = 22;
-    const scale = Math.min((w - pad * 2) / worldW, (h - pad * 2) / worldH);
-    const ox = w * 0.5;
-    const oy = h * 0.5;
-    const mapX = (wx: number) => ox + wx * scale;
-    const mapY = (wz: number) => oy + wz * scale;
-
-    for (const z of OFFICE_ZONES) {
-      const rx = mapX(z.minX);
-      const ry = mapY(z.minZ);
-      const rw = (z.maxX - z.minX) * scale;
-      const rh = (z.maxZ - z.minZ) * scale;
-      ctx.fillStyle = '#d1e7d8';
-      ctx.strokeStyle = '#181c24';
-      ctx.lineWidth = 2;
-      ctx.fillRect(rx, ry, rw, rh);
-      ctx.strokeRect(rx, ry, rw, rh);
+    for (let tz = 0; tz < TILE_ROWS; tz++) {
+      for (let tx = 0; tx < TILE_COLS; tx++) {
+        const k = getTileAt(tx, tz);
+        ctx.fillStyle = isSolidTile(tx, tz)
+          ? PAL.K
+          : k === 'floor_toilet'
+            ? PAL.B1
+            : k === 'floor_pantry_a' || k === 'floor_pantry_b' || k === 'floor_rug'
+              ? PAL.Y1
+              : k === 'floor_server'
+                ? PAL.T3
+                : PAL.C1;
+        ctx.fillRect(tx * cell, tz * cell, cell, cell);
+      }
     }
+
+    const toMm = (wx: number, wz: number) => ({
+      x: Math.round((wx - OFFICE_BOUNDS.minX) * cell),
+      y: Math.round((wz - OFFICE_BOUNDS.minZ) * cell),
+    });
 
     const elev = state.sceneObjects.find((o) => o.kind === 'elevator');
     if (elev) {
-      const ex = mapX(elev.position.x);
-      const ey = mapY(elev.position.z);
+      const ep = toMm(elev.position.x, elev.position.z);
       ctx.fillStyle =
-        elev.state === 'countdown_open' || elev.state === 'fast_closing' ? '#22c55e' : '#64748b';
-      ctx.fillRect(ex - 4, ey - 4, 8, 8);
+        elev.state === 'countdown_open' || elev.state === 'fast_closing' ? PAL.G2 : PAL.S2;
+      ctx.fillRect(ep.x - 3, ep.y - 3, 6, 6);
     }
 
     for (const a of state.actors) {
       if (a.escaped) continue;
-      ctx.fillStyle = a.isPlayer ? '#0284c7' : a.isCrazy ? '#ef4444' : '#facc15';
-      ctx.strokeStyle = '#181c24';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(mapX(a.position.x), mapY(a.position.z), a.isPlayer ? 5.2 : 3.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      const ap = toMm(a.position.x, a.position.z);
+      ctx.fillStyle = a.isPlayer ? PAL.B3 : a.isCrazy ? PAL.R2 : PAL.Y2;
+      ctx.fillRect(ap.x - 2, ap.y - 2, a.isPlayer ? 6 : 4, a.isPlayer ? 6 : 4);
     }
 
-    ctx.fillStyle = '#dc2626';
-    ctx.strokeStyle = '#181c24';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(mapX(state.boss.position.x), mapY(state.boss.position.z), 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    const bp = toMm(state.boss.position.x, state.boss.position.z);
+    ctx.fillStyle = PAL.R2;
+    ctx.fillRect(bp.x - 3, bp.y - 3, 6, 6);
   }
 
   private updateInteractPrompt(player: ActorState, objects: SceneObjectState[]): void {
@@ -500,7 +481,7 @@ export class HudOverlay {
     } else if (near.kind === 'printer') {
       text = near.state === 'ready' ? '[E] 打印狂冲（KPI +12% + 纸张爆飞降压）' : '打印机卡纸散热中…';
     } else if (near.kind === 'power_breaker') {
-      text = near.state === 'ready' ? '[E] 拉响总电闸（+350 Token 池 + 恢复 Pro）' : '电闸稳压冷却中…';
+      text = near.state === 'ready' ? '[E] 拉响总电闸（+350 Token 池 + 停电摸黑）' : '电闸稳压冷却中…';
     } else if (near.kind === 'meeting_board') {
       text = near.state === 'ready' ? '[E] 白板画大饼（周围同事 KPI +10% 降压 -15）' : '大饼白板冷却中…';
     }

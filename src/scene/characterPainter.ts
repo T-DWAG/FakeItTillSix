@@ -1,23 +1,20 @@
 import type { ActorState, BossState } from '../core/stateTypes.ts';
 import { getRoleOrThrow } from '../data/registry.ts';
-import { INK, drawOvalShadow, inkCircle, inkRoundRect } from './inkPrimitives.ts';
+import { PAL } from '../pixel/palette.ts';
+import { getBossHdKey, getHdPixelImage, getRoleHdKey } from '../pixel/pixelAtlas.ts';
 import {
-  getBossSpriteKey,
-  getLoadedArtImage,
-  getRoleSpriteKey,
-} from './spriteAtlas.ts';
-
-/**
- * Illustrated 2D sprite compositor for workers and bosses.
- * Draws the hand-drawn ONI x GGD transparent PNG characters with lively motion,
- * directional flip, heat steam, smile mask, v18 frying pan, and boss vision cones.
- */
+  getAttachmentPixelSprite,
+  getBossSprite,
+  getWorkerSprite,
+} from '../pixel/pixelSprites.ts';
 
 export type ScreenProjectFn = (wx: number, wy: number, wz: number) => { x: number; y: number };
 
-function getWorkaholicAuraRadius(actor: ActorState): number {
-  if (actor.roleId !== 'workaholic') return 0;
-  return getRoleOrThrow('workaholic').auraRadius || 2.8;
+function drawPixelShadow(ctx: CanvasRenderingContext2D, cx: number, cy: number, width: number): void {
+  const w = Math.round(width);
+  ctx.fillStyle = 'rgba(18, 16, 29, 0.36)';
+  ctx.fillRect(Math.round(cx - w * 0.5), cy - 3, w, 6);
+  ctx.fillRect(Math.round(cx - w * 0.36), cy - 5, Math.round(w * 0.72), 10);
 }
 
 export function drawWorker(
@@ -28,189 +25,151 @@ export function drawWorker(
   toScreen: ScreenProjectFn
 ): void {
   const pos = toScreen(actor.position.x, 0, actor.position.z);
-  const scale = pxPerM / 42;
 
-  // Workaholic red heatwave floor aura
-  const auraM = getWorkaholicAuraRadius(actor);
-  if (auraM > 0 && !actor.isCrazy) {
-    const auraR = auraM * pxPerM * 0.85;
-    const pulse = 0.88 + Math.sin(elapsedSec * 5.2) * 0.1;
+  // Workaholic stepped pixel aura ring
+  if (actor.roleId === 'workaholic' && !actor.isCrazy) {
+    const auraR = (getRoleOrThrow('workaholic').auraRadius || 2.8) * pxPerM;
+    const blink = Math.floor(elapsedSec * 4) % 2 === 0;
     ctx.save();
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.08)';
-    ctx.strokeStyle = 'rgba(239, 68, 68, 0.5)';
-    ctx.lineWidth = 2.2;
-    ctx.setLineDash([8, 6]);
-    ctx.beginPath();
-    ctx.ellipse(pos.x, pos.y, auraR * pulse, auraR * 0.65 * pulse, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Subtle player floor highlight ring
-  if (actor.isPlayer) {
-    ctx.save();
-    ctx.strokeStyle = '#38bdf8';
+    ctx.strokeStyle = blink ? PAL.R2 : PAL.R1;
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(pos.x, pos.y + 3 * scale, 22 * scale, 9 * scale, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.setLineDash([8, 5]);
+    ctx.strokeRect(
+      Math.round(pos.x - auraR * 0.72),
+      Math.round(pos.y - auraR * 0.45),
+      Math.round(auraR * 1.44),
+      Math.round(auraR * 0.9)
+    );
     ctx.restore();
   }
 
-  drawOvalShadow(ctx, pos.x, pos.y + 3 * scale, 20 * scale, 8 * scale, 0.34);
+  // Player cyan/gold underfoot pixel bracket
+  if (actor.isPlayer) {
+    ctx.fillStyle = PAL.K;
+    ctx.fillRect(Math.round(pos.x - 24), pos.y - 3, 48, 9);
+    ctx.fillStyle = PAL.B2;
+    ctx.fillRect(Math.round(pos.x - 22), pos.y - 1, 44, 5);
+    ctx.fillStyle = PAL.Y2;
+    ctx.fillRect(Math.round(pos.x - 16), pos.y, 32, 3);
+  }
 
-  const sprite = getLoadedArtImage(getRoleSpriteKey(actor.roleId));
+  drawPixelShadow(ctx, pos.x, pos.y, 38);
+
   const isMoving =
     actor.anim === 'walk' || actor.anim === 'walk_panic' || actor.anim === 'crazy_run';
-  const walkSpeed =
-    actor.anim === 'crazy_run' ? 17 : actor.anim === 'walk_panic' ? 14 : 10;
-  const hop = isMoving ? Math.abs(Math.sin(elapsedSec * walkSpeed + actor.position.x)) * 6 * scale : 0;
-  const tilt = isMoving ? Math.sin(elapsedSec * walkSpeed + actor.position.x) * 0.07 : 0;
-  const typingShake = actor.anim === 'typing' ? Math.sin(elapsedSec * 28) * 1.6 * scale : 0;
+  const stepRate =
+    actor.anim === 'crazy_run' ? 12 : actor.anim === 'walk_panic' ? 9 : isMoving ? 7 : 2.2;
+  const frameIdx = Math.floor(elapsedSec * stepRate) & 1;
+  const hopPx = isMoving ? (frameIdx === 1 ? 5 : 0) : frameIdx === 1 ? 1 : 0;
+  const waddle = isMoving ? (frameIdx === 1 ? 0.06 : -0.06) : 0;
 
-  const targetHeight = 82 * scale;
-  const aspect = sprite ? sprite.naturalWidth / sprite.naturalHeight : 0.55;
-  const drawW = targetHeight * aspect;
-  const drawH = targetHeight;
-
-  ctx.save();
-  ctx.translate(pos.x + typingShake, pos.y - hop);
-
-  if (actor.anim === 'slip_fall' || actor.controls.slipSec > 0) {
-    ctx.translate(0, -14 * scale);
-    ctx.rotate(1.18);
-  } else {
-    ctx.rotate(tilt);
+  const hdImg = getHdPixelImage(getRoleHdKey(actor.roleId));
+  const targetH = 74;
+  let drawW = 48;
+  const drawH = targetH;
+  if (hdImg) {
+    drawW = Math.round((hdImg.naturalWidth / hdImg.naturalHeight) * targetH);
   }
 
-  // Flip sprite horizontally according to facing X
   const flipX = actor.facing.x < -0.15 ? -1 : 1;
 
-  // Pot carried on back (if pot_v18 equipped or slow debuff)
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(Math.round(pos.x), Math.round(pos.y - hopPx));
+
+  if (actor.anim === 'slip_fall' || actor.controls.slipSec > 0) {
+    ctx.translate(0, -14);
+    ctx.rotate(1.25);
+  } else if (waddle !== 0) {
+    ctx.rotate(waddle);
+  }
+
+  // Pot on back
   const hasPot =
     actor.inventory.includes('pot_v18') ||
     actor.slots.slot_back === 'pot_v18' ||
     actor.controls.slowSec > 0;
   if (hasPot) {
-    const potImg = getLoadedArtImage('icon_pot_v18');
-    if (potImg) {
-      ctx.save();
-      ctx.translate(-16 * flipX * scale, -38 * scale);
-      ctx.rotate(-0.45 * flipX);
-      const pw = 32 * scale;
-      ctx.drawImage(potImg, -pw / 2, -pw / 2, pw, pw);
-      ctx.restore();
+    const pot = getAttachmentPixelSprite('back_pot');
+    if (pot) {
+      const pw = pot.width * 3;
+      const ph = pot.height * 3;
+      ctx.drawImage(pot, Math.round(-16 * flipX - pw / 2), Math.round(-drawH * 0.64), pw, ph);
     }
   }
 
-  // Draw character sprite (or tinted red aura when overheating)
+  // Draw crisp HD pixel character (or procedural matrix fallback)
   ctx.save();
   ctx.scale(flipX, 1);
-  if (sprite) {
-    ctx.drawImage(sprite, -drawW / 2, -drawH, drawW, drawH);
-    if (actor.heat >= 75) {
-      ctx.globalCompositeOperation = 'source-atop';
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
-      ctx.fillRect(-drawW / 2, -drawH, drawW, drawH);
-    }
+  if (hdImg) {
+    ctx.drawImage(hdImg, Math.round(-drawW / 2), Math.round(-drawH), drawW, drawH);
   } else {
-    inkRoundRect(ctx, -16 * scale, -drawH, 32 * scale, drawH, 12, {
-      fill: '#fde68a',
-      stroke: INK,
-      lineWidth: 2.8,
-    });
+    const fb = getWorkerSprite(actor.roleId, frameIdx);
+    if (fb) {
+      ctx.drawImage(fb, -27, -54, 54, 54);
+    }
   }
   ctx.restore();
 
-  // Smile mask sticky note plastered onto upper face when masks > 0
+  // Overheat ear steam pixels
+  if (actor.heat >= 70 && !actor.isCrazy) {
+    const p = Math.floor(elapsedSec * 5) % 3;
+    ctx.fillStyle = PAL.K;
+    ctx.fillRect(Math.round(-24 - p * 4), Math.round(-drawH * 0.72 - p * 4), 10, 10);
+    ctx.fillStyle = PAL.W;
+    ctx.fillRect(Math.round(-22 - p * 4), Math.round(-drawH * 0.72 - p * 4 + 2), 6, 6);
+    ctx.fillStyle = PAL.K;
+    ctx.fillRect(Math.round(16 + p * 4), Math.round(-drawH * 0.72 - p * 4), 10, 10);
+    ctx.fillStyle = PAL.W;
+    ctx.fillRect(Math.round(18 + p * 4), Math.round(-drawH * 0.72 - p * 4 + 2), 6, 6);
+  }
+
+  // Forced-smile sticky note mask over face
   if (actor.masks > 0) {
-    const maskImg = getLoadedArtImage('icon_smile_mask');
-    if (maskImg) {
-      const mw = 28 * scale;
-      ctx.drawImage(maskImg, -mw / 2 + 2 * flipX * scale, -drawH * 0.78, mw, mw);
+    const mask = getAttachmentPixelSprite('smile_mask');
+    if (mask) {
+      const mw = mask.width * 3;
+      const mh = mask.height * 3;
+      ctx.drawImage(mask, Math.round(-mw / 2 + 2 * flipX), Math.round(-drawH * 0.8), mw, mh);
     }
   }
 
-  // Anti-pot / reflect floating shield badge
-  if (actor.reflectCharges > 0 || actor.slots.slot_back === 'anti_pot') {
-    inkCircle(ctx, 18 * flipX * scale, -36 * scale, 9 * scale, {
-      fill: '#60a5fa',
-      stroke: INK,
-      lineWidth: 2.2,
-    });
-  }
-
-  // Pro golden halo above head
-  if (actor.proUnlimitedTimerSec > 0) {
-    ctx.save();
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.ellipse(0, -drawH - 6 * scale, 14 * scale, 5 * scale, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Cartoon heat steam puffs from ears (like the red-faced guy in reference image!)
-  if (actor.heat >= 68 && !actor.isCrazy) {
-    const p = (elapsedSec * 2.4) % 1;
-    ctx.save();
-    ctx.globalAlpha = 1 - p;
-    inkCircle(
-      ctx,
-      -20 * scale - p * 12 * scale,
-      -drawH * 0.65 - p * 10 * scale,
-      (4.5 + p * 3) * scale,
-      { fill: '#ffffff', stroke: INK, lineWidth: 1.8 }
-    );
-    inkCircle(
-      ctx,
-      20 * scale + p * 12 * scale,
-      -drawH * 0.65 - p * 10 * scale,
-      (4.5 + p * 3) * scale,
-      { fill: '#ffffff', stroke: INK, lineWidth: 1.8 }
-    );
-    ctx.restore();
-  }
-
-  // Stun / slip circling stars
-  if (
-    actor.anim === 'slip_fall' ||
-    actor.controls.slipSec > 0 ||
-    actor.controls.rootSec > 0 ||
-    actor.controls.freezeSec > 0
-  ) {
-    for (let i = 0; i < 3; i++) {
-      const ang = elapsedSec * 5 + (i * Math.PI * 2) / 3;
-      const sx = Math.cos(ang) * 16 * scale;
-      const sy = -drawH - 6 * scale + Math.sin(ang) * 4 * scale;
-      inkCircle(ctx, sx, sy, 3.6 * scale, { fill: '#fde047', stroke: INK, lineWidth: 1.6 });
+  // Crazy keyboard held overhead
+  if (actor.anim === 'crazy_run' || actor.isCrazy) {
+    const kb = getAttachmentPixelSprite('crazy_keyboard');
+    if (kb) {
+      const kw = kb.width * 3;
+      const kh = kb.height * 3;
+      ctx.drawImage(kb, Math.round(-kw / 2), Math.round(-drawH - kh - 2), kw, kh);
     }
+  }
+
+  // Anti-pot pixel shield chip
+  if (actor.reflectCharges > 0) {
+    ctx.fillStyle = PAL.K;
+    ctx.fillRect(Math.round(18 * flipX), Math.round(-drawH * 0.5), 14, 16);
+    ctx.fillStyle = PAL.B2;
+    ctx.fillRect(Math.round(18 * flipX + 2), Math.round(-drawH * 0.5 + 2), 10, 12);
   }
 
   ctx.restore();
 
-  // Minimal clean name & heat strip above sprite
-  const labelY = pos.y - hop - drawH - 16 * scale;
-  const barW = 46 * scale;
+  // Nameplate + heat strip
+  const labelY = Math.round(pos.y - hopPx - drawH - 12);
+  const barW = 46;
   ctx.save();
-  inkRoundRect(ctx, pos.x - barW / 2, labelY, barW, 7 * scale, 3.5, {
-    fill: '#181c24',
-    stroke: INK,
-    lineWidth: 2,
-  });
+  ctx.fillStyle = PAL.K;
+  ctx.fillRect(Math.round(pos.x - barW / 2), labelY, barW, 7);
   const ratio = Math.max(0, Math.min(1, actor.heat / 100));
-  ctx.fillStyle = ratio > 0.75 ? '#ef4444' : ratio > 0.45 ? '#f59e0b' : '#22c55e';
-  ctx.fillRect(pos.x - barW / 2 + 1.5, labelY + 1.5, (barW - 3) * ratio, 7 * scale - 3);
+  ctx.fillStyle = ratio > 0.75 ? PAL.R2 : ratio > 0.45 ? PAL.Y2 : PAL.G2;
+  ctx.fillRect(Math.round(pos.x - barW / 2 + 2), labelY + 2, Math.round((barW - 4) * ratio), 3);
 
-  ctx.font = `900 ${Math.round(10 * scale)}px "Segoe UI", sans-serif`;
+  ctx.font = 'bold 11px monospace, "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 3;
-  ctx.strokeText(actor.name, pos.x, labelY - 4 * scale);
-  ctx.fillStyle = actor.isPlayer ? '#fde047' : '#ffffff';
-  ctx.fillText(actor.name, pos.x, labelY - 4 * scale);
+  ctx.fillStyle = PAL.K;
+  ctx.fillText(actor.name, Math.round(pos.x + 1), labelY - 3);
+  ctx.fillStyle = actor.isPlayer ? PAL.Y1 : PAL.W;
+  ctx.fillText(actor.name, Math.round(pos.x), labelY - 4);
   ctx.restore();
 }
 
@@ -222,81 +181,71 @@ export function drawBoss(
   toScreen: ScreenProjectFn
 ): void {
   const pos = toScreen(boss.position.x, 0, boss.position.z);
-  const scale = pxPerM / 40;
   const enraged = boss.enragedTimerSec > 0 || boss.aggroTargetId !== null;
   const facingRad = Math.atan2(boss.facing.z, boss.facing.x);
 
-  // Patrol / aggro floor vision wedge
+  // Vision cone wedge
   const coneRadius = (enraged ? 3.5 : 2.7) * pxPerM;
-  const coneHalf = enraged ? 0.56 : 0.42;
   ctx.save();
-  ctx.fillStyle = enraged ? 'rgba(239, 68, 68, 0.16)' : 'rgba(249, 115, 22, 0.11)';
-  ctx.strokeStyle = enraged ? 'rgba(239, 68, 68, 0.48)' : 'rgba(249, 115, 22, 0.32)';
-  ctx.lineWidth = 2;
+  ctx.fillStyle = enraged ? 'rgba(239, 68, 68, 0.22)' : 'rgba(245, 166, 91, 0.16)';
   ctx.beginPath();
   ctx.moveTo(pos.x, pos.y);
-  ctx.arc(pos.x, pos.y, coneRadius, facingRad - coneHalf, facingRad + coneHalf);
+  ctx.arc(pos.x, pos.y, coneRadius, facingRad - 0.45, facingRad + 0.45);
   ctx.closePath();
   ctx.fill();
-  ctx.stroke();
   ctx.restore();
 
-  drawOvalShadow(ctx, pos.x, pos.y + 4 * scale, 24 * scale, 9 * scale, 0.36);
+  drawPixelShadow(ctx, pos.x, pos.y, 46);
 
-  const sprite = getLoadedArtImage(getBossSpriteKey(boss.kind));
-  const hover = boss.kind === 'boss_ai' ? Math.sin(elapsedSec * 4.2) * 5 * scale : 0;
-  const stride = boss.kind === 'boss_human' ? Math.abs(Math.sin(elapsedSec * 7.5)) * 4 * scale : 0;
-
-  const targetHeight = (boss.kind === 'boss_ai' ? 88 : 96) * scale;
-  const aspect = sprite ? sprite.naturalWidth / sprite.naturalHeight : 0.5;
-  const drawW = targetHeight * aspect;
-  const drawH = targetHeight;
+  const frameIdx = Math.floor(elapsedSec * (boss.kind === 'boss_ai' ? 5 : 7)) & 1;
+  const hover = boss.kind === 'boss_ai' ? (frameIdx === 1 ? 4 : 0) : frameIdx === 1 ? 3 : 0;
+  const hdImg = getHdPixelImage(getBossHdKey(boss.kind));
+  const targetH = boss.kind === 'boss_ai' ? 76 : 84;
+  let drawW = 54;
+  if (hdImg) {
+    drawW = Math.round((hdImg.naturalWidth / hdImg.naturalHeight) * targetH);
+  }
+  const flipX = boss.facing.x < -0.15 ? -1 : 1;
 
   ctx.save();
-  ctx.translate(pos.x, pos.y - hover - stride);
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(Math.round(pos.x), Math.round(pos.y - hover));
 
   if (boss.slipSec > 0) {
-    ctx.translate(0, -14 * scale);
-    ctx.rotate(0.95);
+    ctx.translate(0, -14);
+    ctx.rotate(1.1);
   }
 
-  const flipX = boss.facing.x < -0.15 ? -1 : 1;
   ctx.save();
   ctx.scale(flipX, 1);
-  if (sprite) {
-    ctx.drawImage(sprite, -drawW / 2, -drawH, drawW, drawH);
+  if (hdImg) {
+    ctx.drawImage(hdImg, Math.round(-drawW / 2), Math.round(-targetH), drawW, targetH);
   } else {
-    inkRoundRect(ctx, -18 * scale, -drawH, 36 * scale, drawH, 10, {
-      fill: '#334155',
-      stroke: INK,
-      lineWidth: 3,
-    });
+    const fb = getBossSprite(boss.kind, frameIdx);
+    if (fb) ctx.drawImage(fb, -32, -64, 64, 64);
   }
   ctx.restore();
 
   if (enraged) {
-    inkCircle(ctx, 20 * scale, -drawH + 8 * scale, 10 * scale, {
-      fill: '#ef4444',
-      stroke: INK,
-      lineWidth: 2.4,
-    });
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `900 ${Math.round(13 * scale)}px sans-serif`;
+    ctx.fillStyle = PAL.K;
+    ctx.fillRect(18, Math.round(-targetH - 4), 16, 18);
+    ctx.fillStyle = PAL.R2;
+    ctx.fillRect(20, Math.round(-targetH - 2), 12, 14);
+    ctx.fillStyle = PAL.W;
+    ctx.font = 'bold 12px monospace';
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('!', 20 * scale, -drawH + 8 * scale);
+    ctx.fillText('!', 26, Math.round(-targetH + 9));
   }
 
   ctx.restore();
 
-  const tag = boss.kind === 'boss_ai' ? 'AI 监工巡检' : '主管查岗';
+  const tag = boss.kind === 'boss_ai' ? 'AI 监工' : '主管查岗';
   ctx.save();
-  ctx.font = `900 ${Math.round(10.5 * scale)}px "Segoe UI", sans-serif`;
+  ctx.font = 'bold 11px monospace, "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 3;
-  ctx.strokeText(tag, pos.x, pos.y - drawH - 12 * scale);
-  ctx.fillStyle = '#fca5a5';
-  ctx.fillText(tag, pos.x, pos.y - drawH - 12 * scale);
+  ctx.fillStyle = PAL.K;
+  ctx.fillText(tag, Math.round(pos.x + 1), Math.round(pos.y - targetH - 6));
+  ctx.fillStyle = PAL.R1;
+  ctx.fillText(tag, Math.round(pos.x), Math.round(pos.y - targetH - 7));
   ctx.restore();
 }

@@ -472,10 +472,10 @@ export class HudOverlay {
 
     let text = `[E] 交互 ${near.label}`;
     if (near.kind === 'toilet_stall') {
-      if (near.state === 'locked') text = '1 号厕所已被反锁！';
+      if (near.state === 'locked') text = `${near.label}已被反锁！`;
       else if (near.state === 'fake_broken') text = '门上贴着「维修中」…（[E] 再试探）';
       else if (near.state === 'occupied') text = '有人正在里面带薪摸鱼！';
-      else text = '[E] 钻进 1 号摸鱼隔间（高速降红温）';
+      else text = `[E] 钻进 ${near.label}（高速降红温）`;
     } else if (near.kind === 'elevator') {
       if (near.state === 'countdown_open' || near.state === 'fast_closing') {
         const count = near.boardedIds?.length ?? 0;
@@ -491,10 +491,18 @@ export class HudOverlay {
     } else if (near.kind === 'pro_desk') {
       text =
         near.state === 'cut_offline'
-          ? '网线被剪断了！（维修中）'
+          ? '网线被剪断了！（可去电闸抢修）'
           : '[E] 霸占 Pro 黄金工位（狂推 KPI + 降压）';
     } else if (near.kind === 'coffee_machine') {
       text = near.state === 'ready' ? '[E] 来杯冰美式（红温 -25）' : '咖啡机冷却中…';
+    } else if (near.kind === 'water_cooler') {
+      text = near.state === 'ready' ? '[E] 饮水机吃瓜（降红温 -18 + 绊晕主管）' : '饮水机换桶冷却中…';
+    } else if (near.kind === 'printer') {
+      text = near.state === 'ready' ? '[E] 打印狂冲（KPI +12% + 纸张爆飞降压）' : '打印机卡纸散热中…';
+    } else if (near.kind === 'power_breaker') {
+      text = near.state === 'ready' ? '[E] 拉响总电闸（+350 Token 池 + 恢复 Pro）' : '电闸稳压冷却中…';
+    } else if (near.kind === 'meeting_board') {
+      text = near.state === 'ready' ? '[E] 白板画大饼（周围同事 KPI +10% 降压 -15）' : '大饼白板冷却中…';
     }
 
     this.interactPromptEl.textContent = text;

@@ -54,6 +54,10 @@ export const SCENE_OBJECT_KINDS = [
   'toilet_stall',
   'pro_desk',
   'coffee_machine',
+  'water_cooler',
+  'printer',
+  'power_breaker',
+  'meeting_board',
   'elevator',
   'world_prop'
 ] as const;

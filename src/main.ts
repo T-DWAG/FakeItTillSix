@@ -48,6 +48,7 @@ function startNewMatch(cfg: StartConfig): void {
     mvpOnlyItems: cfg.mvpOnlyItems,
   });
   renderer.resetMatch(sim.state);
+  renderer.bindSimulation(sim);
   hud.bindSimulation(sim, triggerShake);
   matchActive = true;
   awardsShown = false;

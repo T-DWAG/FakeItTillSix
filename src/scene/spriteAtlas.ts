@@ -24,7 +24,7 @@ export type ArtAssetKey =
   | 'icon_elevator_close';
 
 const ASSET_URLS: Record<ArtAssetKey, string> = {
-  office_map_bg: '/assets/art/office_map_bg.png',
+  office_map_bg: '/assets/art/office_map_bg.jpg',
   lobby_bg: '/assets/art/lobby_bg.png',
   char_intern: '/assets/art/char_intern.png',
   char_veteran: '/assets/art/char_veteran.png',

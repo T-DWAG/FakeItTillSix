@@ -292,6 +292,84 @@ export class GameSimulation {
       return true;
     }
 
+    if (obj.kind === 'water_cooler') {
+      if (obj.state !== 'ready') return false;
+      applyHeatDelta(this.ctx, actor, -18);
+      if (distance(this.state.boss.position, obj.position) <= 7.0) {
+        this.state.boss.slipSec = Math.max(this.state.boss.slipSec, 1.5);
+      }
+      if (this.state.boss.aggroTargetId === actor.id) {
+        this.state.boss.aggroTargetId = null;
+      }
+      obj.state = 'cooldown';
+      obj.stateTimerSec = 12;
+      this.bus.emit({
+        type: 'SCENE_STATE_CHANGED',
+        objectId: obj.id,
+        kind: obj.kind,
+        state: obj.state
+      });
+      return true;
+    }
+
+    if (obj.kind === 'printer') {
+      if (obj.state !== 'ready') return false;
+      actor.kpi = Math.min(100, actor.kpi + 12);
+      applyHeatDelta(this.ctx, actor, -10);
+      obj.state = 'cooldown';
+      obj.stateTimerSec = 14;
+      this.bus.emit({
+        type: 'SCENE_STATE_CHANGED',
+        objectId: obj.id,
+        kind: obj.kind,
+        state: obj.state
+      });
+      return true;
+    }
+
+    if (obj.kind === 'power_breaker') {
+      if (obj.state !== 'ready') return false;
+      this.state.sharedTokenPool = Math.min(
+        this.state.maxSharedTokenPool,
+        this.state.sharedTokenPool + 350
+      );
+      for (const target of this.state.sceneObjects) {
+        if (target.kind === 'pro_desk' && target.state === 'cut_offline') {
+          target.state = 'available';
+          target.stateTimerSec = 0;
+        }
+      }
+      obj.state = 'cooldown';
+      obj.stateTimerSec = 20;
+      this.bus.emit({
+        type: 'SCENE_STATE_CHANGED',
+        objectId: obj.id,
+        kind: obj.kind,
+        state: obj.state
+      });
+      return true;
+    }
+
+    if (obj.kind === 'meeting_board') {
+      if (obj.state !== 'ready') return false;
+      for (const member of this.state.actors) {
+        if (member.escaped || member.isCrazy) continue;
+        if (distance(member.position, obj.position) <= 5.5) {
+          member.kpi = Math.min(100, member.kpi + 10);
+          applyHeatDelta(this.ctx, member, -15);
+        }
+      }
+      obj.state = 'cooldown';
+      obj.stateTimerSec = 16;
+      this.bus.emit({
+        type: 'SCENE_STATE_CHANGED',
+        objectId: obj.id,
+        kind: obj.kind,
+        state: obj.state
+      });
+      return true;
+    }
+
     return false;
   }
 
@@ -395,7 +473,14 @@ export class GameSimulation {
           if (obj.kind === 'toilet_stall' && (obj.state === 'locked' || obj.state === 'fake_broken')) {
             obj.state = obj.occupantId ? 'occupied' : 'open';
             obj.fakeBrokenByActorId = null;
-          } else if (obj.kind === 'coffee_machine' && obj.state === 'cooldown') {
+          } else if (
+            (obj.kind === 'coffee_machine' ||
+              obj.kind === 'water_cooler' ||
+              obj.kind === 'printer' ||
+              obj.kind === 'power_breaker' ||
+              obj.kind === 'meeting_board') &&
+            obj.state === 'cooldown'
+          ) {
             obj.state = 'ready';
           } else if (obj.kind === 'pro_desk' && obj.state === 'cut_offline') {
             obj.state = 'available';

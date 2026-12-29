@@ -28,7 +28,7 @@ export function drawWorker(
   toScreen: ScreenProjectFn
 ): void {
   const pos = toScreen(actor.position.x, 0, actor.position.z);
-  const scale = pxPerM / 52;
+  const scale = pxPerM / 42;
 
   // Workaholic red heatwave floor aura
   const auraM = getWorkaholicAuraRadius(actor);
@@ -222,7 +222,7 @@ export function drawBoss(
   toScreen: ScreenProjectFn
 ): void {
   const pos = toScreen(boss.position.x, 0, boss.position.z);
-  const scale = pxPerM / 50;
+  const scale = pxPerM / 40;
   const enraged = boss.enragedTimerSec > 0 || boss.aggroTargetId !== null;
   const facingRad = Math.atan2(boss.facing.z, boss.facing.x);
 

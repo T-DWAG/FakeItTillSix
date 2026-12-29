@@ -729,20 +729,32 @@ body.overheat #vignette-overlay {
 
 .csgo-hero-shadow {
   position: absolute;
-  bottom: 11.5%;
-  width: 140px;
-  height: 20px;
-  background: rgba(18, 16, 29, 0.45);
+  bottom: 11%;
+  width: 150px;
+  height: 18px;
+  background: rgba(18, 16, 29, 0.48);
   z-index: 1;
 }
 
 .csgo-hero-img {
   position: absolute;
-  bottom: 13%;
+  bottom: 11.5%;
   z-index: 2;
   height: min(46vh, 330px);
   width: auto;
+  transform-origin: bottom center;
+  animation: groundedBreathe 1.4s steps(2) infinite;
   filter: drop-shadow(3px 3px 0 #181425);
+}
+
+@keyframes groundedBreathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(0.992, 1.018);
+  }
 }
 
 .csgo-hero-img.hero-enter {

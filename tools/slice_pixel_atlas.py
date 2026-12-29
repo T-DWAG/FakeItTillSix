@@ -73,7 +73,7 @@ def cutout_pixel_cell(cell: Image.Image, target_height: int) -> Image.Image:
 
     bbox = rgba.getbbox()
     if bbox:
-        rgba = rgba.crop((max(0, bbox[0] - 2), max(0, bbox[1] - 2), min(w, bbox[2] + 2), min(h, bbox[3] + 2)))
+        rgba = rgba.crop((max(0, bbox[0] - 2), max(0, bbox[1] - 2), min(w, bbox[2] + 2), bbox[3]))
 
     if rgba.height > 0:
         scale = target_height / rgba.height

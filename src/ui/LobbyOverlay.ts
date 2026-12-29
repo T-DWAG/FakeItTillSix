@@ -242,9 +242,6 @@ export class LobbyOverlay {
     const tick = (now: number) => {
       if (!this.backdropEl.isConnected) return;
       const elapsedSec = Math.max(0, (now - start) / 1000);
-      const bobStep = Math.floor(elapsedSec * 2.2) & 1;
-
-      this.heroImgEl.style.transform = `translateY(${bobStep === 1 ? -4 : 0}px)`;
       this.drawPixelBreakroom(elapsedSec);
       this.rafId = requestAnimationFrame(tick);
     };

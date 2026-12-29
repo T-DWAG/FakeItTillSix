@@ -6,7 +6,7 @@ import { PAL } from '../pixel/palette.ts';
 import { getHdPixelImage, getPropHdKey, preloadPixelAtlas, type HdPixelKey } from '../pixel/pixelAtlas.ts';
 import { getItemPixelSprite } from '../pixel/pixelSprites.ts';
 import { getDecorSprite, getFurnitureSprite, getTileSprite } from '../pixel/pixelTiles.ts';
-import { drawBoss, drawWorker } from './characterPainter.ts';
+import { drawBoss, drawWorker, resetCharacterMotionState } from './characterPainter.ts';
 import { VfxLayer } from './vfxLayer.ts';
 
 interface DepthItem {
@@ -197,6 +197,7 @@ export class WorldRenderer {
     this.shakeX = 0;
     this.shakeY = 0;
     this.vfx.clear();
+    resetCharacterMotionState();
     this.snapCameraToPlayer(state);
   }
 
@@ -332,13 +333,13 @@ export class WorldRenderer {
       if (actor.escaped) continue;
       drawables.push({
         sortZ: actor.position.z + 0.12,
-        draw: () => drawWorker(ctx, actor, this.elapsedSec, PX_PER_M, this.toScreen),
+        draw: () => drawWorker(ctx, actor, this.elapsedSec, clampedDt, PX_PER_M, this.toScreen),
       });
     }
 
     drawables.push({
       sortZ: state.boss.position.z + 0.15,
-      draw: () => drawBoss(ctx, state.boss, this.elapsedSec, PX_PER_M, this.toScreen),
+      draw: () => drawBoss(ctx, state.boss, this.elapsedSec, clampedDt, PX_PER_M, this.toScreen),
     });
 
     drawables.sort((a, b) => a.sortZ - b.sortZ);

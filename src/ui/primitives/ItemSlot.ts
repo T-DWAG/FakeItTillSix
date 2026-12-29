@@ -1,5 +1,6 @@
 import type { ItemDefinition } from '../../core/types.ts';
 import { getItemSvgMarkup } from '../../scene/comicIcons.ts';
+import { getItemArtIconUrl } from '../../scene/spriteAtlas.ts';
 
 export class ItemSlot {
   readonly el: HTMLButtonElement;
@@ -46,7 +47,20 @@ export class ItemSlot {
         this.el.dataset.rarity = item.rarity;
         this.el.title = `${item.name}：${item.summary}`;
         this.nameEl.textContent = item.name;
-        this.iconHost.innerHTML = getItemSvgMarkup(item.id);
+
+        const artUrl = getItemArtIconUrl(item.id);
+        if (artUrl) {
+          const img = document.createElement('img');
+          img.className = 'slot-art-img';
+          img.src = artUrl;
+          img.alt = item.name;
+          img.onerror = () => {
+            this.iconHost.innerHTML = getItemSvgMarkup(item.id);
+          };
+          this.iconHost.appendChild(img);
+        } else {
+          this.iconHost.innerHTML = getItemSvgMarkup(item.id);
+        }
       }
     }
 

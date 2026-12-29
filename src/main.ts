@@ -2,6 +2,7 @@ import './ui/styles.css';
 import { GameSimulation } from './core/gameState.ts';
 import { WorldRenderer } from './scene/WorldRenderer.ts';
 import { HudOverlay, type StartConfig } from './ui/HudOverlay.ts';
+import { LobbyOverlay } from './ui/LobbyOverlay.ts';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud-root')!;
@@ -10,6 +11,7 @@ let sim = new GameSimulation();
 const renderer = new WorldRenderer(canvas, sim.state);
 let matchActive = false;
 let awardsShown = false;
+let activeLobby: LobbyOverlay | null = null;
 
 const triggerShake = () => renderer.triggerShake(0.28);
 
@@ -28,12 +30,18 @@ const hud = new HudOverlay(hudRoot, {
   },
   onRestartClick: () => {
     matchActive = false;
-    hud.openStartModal(startNewMatch);
+    openLobby();
   },
   onTriggerScreenShake: triggerShake,
 });
 
+function openLobby(): void {
+  activeLobby?.close();
+  activeLobby = new LobbyOverlay(hudRoot, startNewMatch);
+}
+
 function startNewMatch(cfg: StartConfig): void {
+  activeLobby = null;
   sim = new GameSimulation({
     playerRoleId: cfg.roleId,
     activeModifiers: cfg.modifiers,
@@ -45,7 +53,7 @@ function startNewMatch(cfg: StartConfig): void {
   awardsShown = false;
 }
 
-hud.openStartModal(startNewMatch);
+openLobby();
 
 // Keyboard Input
 const pressedKeys = new Set<string>();
@@ -107,7 +115,7 @@ function frame(now: number): void {
       awardsShown = true;
       matchActive = false;
       const escapedIds = sim.state.actors.filter((a) => a.escaped).map((a) => a.id);
-      hud.openAwardsModal(escapedIds, sim.state.awards, () => hud.openStartModal(startNewMatch));
+      hud.openAwardsModal(escapedIds, sim.state.awards, openLobby);
     }
   }
 

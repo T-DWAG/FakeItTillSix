@@ -3,14 +3,10 @@ import type { GameSimulation } from '../core/gameState.ts';
 import type { ActorState, MatchState, SceneObjectState } from '../core/stateTypes.ts';
 import type { AwardResult, GameEvent, RoleId } from '../core/types.ts';
 import {
-  MODIFIERS_CATALOG,
-  ROLES,
   getHallucinationOrThrow,
   getItemOrThrow,
   getModifierOrThrow,
 } from '../data/registry.ts';
-import { getRolePortraitSvg } from '../scene/comicIcons.ts';
-import { Gauge } from './primitives/Gauge.ts';
 import { ItemSlot } from './primitives/ItemSlot.ts';
 import { ModalCard } from './primitives/ModalCard.ts';
 import { WorldToastLayer, type WorldToastProjector } from './primitives/WorldToast.ts';
@@ -31,9 +27,11 @@ export interface HudCallbacks {
 
 export class HudOverlay {
   private readonly root: HTMLElement;
-  private readonly clockDigitalEl: HTMLElement;
-  private readonly clockHandEl: SVGLineElement;
-  private readonly phaseEl: HTMLElement;
+  private readonly stopwatchDigitalEl: HTMLElement;
+  private readonly heatBarFillEl: HTMLElement;
+  private readonly phasePillEl: HTMLElement;
+  private readonly kpiPillEl: HTMLElement;
+  private readonly tokenPillEl: HTMLElement;
   private readonly modPillsEl: HTMLElement;
   private readonly alertStripEl: HTMLElement;
   private readonly colleaguesCardEl: HTMLElement;
@@ -42,15 +40,12 @@ export class HudOverlay {
   private readonly shieldBadgesEl: HTMLElement;
   private readonly interactPromptEl: HTMLElement;
 
-  private readonly poolGauge: Gauge;
-  private readonly heatGauge: Gauge;
-  private readonly kpiGauge: Gauge;
   private readonly slots: ItemSlot[];
   private readonly toasts = new WorldToastLayer();
 
   private alertTimer = 0;
   private alertText = '';
-  private colleaguesExpanded = true;
+  private colleaguesExpanded = false; // Collapsed by default like GGD; toggled via Tab
   private unsubBus: (() => void) | null = null;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
@@ -61,72 +56,85 @@ export class HudOverlay {
     const topRow = document.createElement('div');
     topRow.className = 'hud-top';
 
-    // Top-Left: ONI Clock Dial + Status Card + Red Alert Strip
+    // Top-Left: Stopwatch + Title + Red Heat Bar + Mini Stat Pills (exact reference look)
     const topLeftStack = document.createElement('div');
     topLeftStack.className = 'top-left-stack';
 
-    const clockCluster = document.createElement('div');
-    clockCluster.className = 'oni-clock-cluster';
+    const stopwatchRow = document.createElement('div');
+    stopwatchRow.className = 'oni-stopwatch-row';
 
-    const clockDial = document.createElement('div');
-    clockDial.className = 'oni-clock-dial';
-    clockDial.innerHTML = `
-      <svg viewBox="0 0 64 64">
-        <circle cx="32" cy="32" r="28" fill="#fffbeb" stroke="#181c24" stroke-width="3"/>
-        <path d="M32 32 L32 6 A26 26 0 0 1 58 32 Z" fill="#fef08a"/>
-        <line x1="32" y1="7" x2="32" y2="12" stroke="#181c24" stroke-width="2.5"/>
-        <line x1="57" y1="32" x2="52" y2="32" stroke="#dc2626" stroke-width="3"/>
-        <line x1="32" y1="57" x2="32" y2="52" stroke="#181c24" stroke-width="2.5"/>
-        <line x1="7" y1="32" x2="12" y2="32" stroke="#181c24" stroke-width="2.5"/>
-        <line id="oni-hand" x1="32" y1="32" x2="32" y2="12" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round"/>
-        <circle cx="32" cy="32" r="3.5" fill="#181c24"/>
+    const stopwatchWrap = document.createElement('div');
+    stopwatchWrap.className = 'stopwatch-wrap';
+    stopwatchWrap.innerHTML = `
+      <svg class="stopwatch-svg" viewBox="0 0 80 80">
+        <rect x="33" y="2" width="14" height="8" rx="3" fill="#ef4444" stroke="#181c24" stroke-width="3"/>
+        <line x1="40" y1="10" x2="40" y2="15" stroke="#181c24" stroke-width="4"/>
+        <path d="M58 14 L63 19" stroke="#181c24" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="40" cy="45" r="31" fill="#cbd5e1" stroke="#181c24" stroke-width="3.5"/>
+        <circle cx="40" cy="45" r="24" fill="#f8fafc" stroke="#181c24" stroke-width="2.5"/>
+        <line x1="40" y1="23" x2="40" y2="27" stroke="#181c24" stroke-width="2.5"/>
+        <line x1="62" y1="45" x2="58" y2="45" stroke="#dc2626" stroke-width="2.5"/>
+        <line x1="40" y1="67" x2="40" y2="63" stroke="#181c24" stroke-width="2.5"/>
+        <line x1="18" y1="45" x2="22" y2="45" stroke="#181c24" stroke-width="2.5"/>
       </svg>
     `;
-    this.clockHandEl = clockDial.querySelector('#oni-hand') as SVGLineElement;
-    this.clockDigitalEl = document.createElement('div');
-    this.clockDigitalEl.className = 'oni-clock-digital';
-    this.clockDigitalEl.textContent = '17:57:00';
-    clockDial.appendChild(this.clockDigitalEl);
+    this.stopwatchDigitalEl = document.createElement('div');
+    this.stopwatchDigitalEl.className = 'stopwatch-digital';
+    this.stopwatchDigitalEl.textContent = '17:57';
+    stopwatchWrap.appendChild(this.stopwatchDigitalEl);
 
-    const statusBarCard = document.createElement('div');
-    statusBarCard.className = 'hud-card top-status-bar';
+    const titleHeatCol = document.createElement('div');
+    titleHeatCol.className = 'title-heat-col';
+    titleHeatCol.innerHTML = `
+      <div class="comic-logo-stack">
+        <span class="comic-logo-line">FAKE IT</span>
+        <span class="comic-logo-line">TILL SIX</span>
+      </div>
+    `;
 
-    const statusHead = document.createElement('div');
-    statusHead.className = 'top-status-head';
+    const heatTrack = document.createElement('div');
+    heatTrack.className = 'ref-heat-track';
+    this.heatBarFillEl = document.createElement('div');
+    this.heatBarFillEl.className = 'ref-heat-fill';
+    this.heatBarFillEl.style.width = '10%';
+    heatTrack.appendChild(this.heatBarFillEl);
 
-    this.phaseEl = document.createElement('span');
-    this.phaseEl.className = 'phase-pill';
-    this.phaseEl.textContent = '摸鱼期';
+    titleHeatCol.appendChild(heatTrack);
+    stopwatchRow.append(stopwatchWrap, titleHeatCol);
+
+    const miniStats = document.createElement('div');
+    miniStats.className = 'mini-stats-strip';
+
+    this.phasePillEl = document.createElement('span');
+    this.phasePillEl.className = 'mini-pill';
+    this.phasePillEl.textContent = '摸鱼期';
+
+    this.kpiPillEl = document.createElement('span');
+    this.kpiPillEl.className = 'mini-pill';
+    this.kpiPillEl.textContent = 'KPI 0%';
+
+    this.tokenPillEl = document.createElement('span');
+    this.tokenPillEl.className = 'mini-pill';
+    this.tokenPillEl.textContent = '池 2000';
 
     const restartBtn = document.createElement('button');
     restartBtn.type = 'button';
     restartBtn.className = 'btn-small hud-interactive';
-    restartBtn.textContent = '重开一局';
+    restartBtn.textContent = '换人/重开';
     restartBtn.addEventListener('click', callbacks.onRestartClick);
 
-    statusHead.append(this.phaseEl, restartBtn);
-
-    this.poolGauge = new Gauge({
-      label: '公司共享 Token 池',
-      warnThresholdRatio: 0.4,
-      dangerThresholdRatio: 0.2,
-      invertThresholds: true,
-      defaultColor: '#22c55e',
-    });
+    miniStats.append(this.phasePillEl, this.kpiPillEl, this.tokenPillEl, restartBtn);
 
     this.modPillsEl = document.createElement('div');
     this.modPillsEl.className = 'mod-pills';
 
-    statusBarCard.append(statusHead, this.poolGauge.el, this.modPillsEl);
-    clockCluster.append(clockDial, statusBarCard);
-
     this.alertStripEl = document.createElement('div');
     this.alertStripEl.className = 'oni-alert-strip';
-    this.alertStripEl.textContent = '⚠️ 429 RATE LIMIT — 共享 Token 已耗尽！';
+    this.alertStripEl.textContent = '🚨 429 限流！';
 
-    topLeftStack.append(clockCluster, this.alertStripEl);
+    topLeftStack.append(stopwatchRow, miniStats, this.modPillsEl, this.alertStripEl);
 
-    // Top-Right: GGD Round Minimap + [Tab] Colleague Panel
+    // Top-Right: Green-rimmed GGD Round Minimap + [Tab] Keycap + Collapsible Colleagues Drawer
     const topRightCluster = document.createElement('div');
     topRightCluster.className = 'top-right-cluster';
 
@@ -145,16 +153,17 @@ export class HudOverlay {
     const tabCap = document.createElement('button');
     tabCap.type = 'button';
     tabCap.className = 'tab-keycap hud-interactive';
-    tabCap.textContent = 'Tab 同事面板';
+    tabCap.textContent = 'Tab';
+    tabCap.title = '展开/收起同事状态';
     tabCap.addEventListener('click', () => this.toggleColleaguesDrawer());
     minimapWrap.append(minimapRing, tabCap);
 
     this.colleaguesCardEl = document.createElement('div');
-    this.colleaguesCardEl.className = 'hud-card colleagues-panel';
+    this.colleaguesCardEl.className = 'hud-card colleagues-panel collapsed';
     const colTitle = document.createElement('div');
-    colTitle.style.fontSize = '12px';
+    colTitle.style.fontSize = '11.5px';
     colTitle.style.fontWeight = '900';
-    colTitle.textContent = '极品 AI 同事';
+    colTitle.textContent = '极品 AI 同事状态';
     this.colleaguesEl = document.createElement('div');
     this.colleaguesEl.style.display = 'flex';
     this.colleaguesEl.style.flexDirection = 'column';
@@ -168,25 +177,9 @@ export class HudOverlay {
     const bottomRow = document.createElement('div');
     bottomRow.className = 'hud-bottom';
 
-    const playerCard = document.createElement('div');
-    playerCard.className = 'hud-card player-stats-card';
-    this.heatGauge = new Gauge({
-      label: '红温破防值',
-      warnThresholdRatio: 0.55,
-      dangerThresholdRatio: 0.8,
-      defaultColor: '#22c55e',
-    });
-    this.kpiGauge = new Gauge({
-      label: '今日 KPI 进度',
-      warnThresholdRatio: 1.1,
-      dangerThresholdRatio: 1.1,
-      defaultColor: '#38bdf8',
-    });
     this.shieldBadgesEl = document.createElement('div');
     this.shieldBadgesEl.className = 'shield-badges';
-    playerCard.append(this.heatGauge.el, this.kpiGauge.el, this.shieldBadgesEl);
 
-    // Bottom-Right GGD Circular Action Buttons + Tan Keycaps
     const actionCluster = document.createElement('div');
     actionCluster.className = 'action-cluster';
 
@@ -195,6 +188,13 @@ export class HudOverlay {
 
     const actionsRow = document.createElement('div');
     actionsRow.className = 'circular-actions-row';
+
+    const dropBtn = document.createElement('button');
+    dropBtn.type = 'button';
+    dropBtn.className = 'drop-pill-btn hud-interactive';
+    dropBtn.textContent = 'G 丢';
+    dropBtn.title = '丢弃第 1 格道具 (G)';
+    dropBtn.addEventListener('click', callbacks.onDropFirstSlot);
 
     this.slots = [
       new ItemSlot('1', () => callbacks.onUseSlot(0)),
@@ -205,21 +205,15 @@ export class HudOverlay {
     const interactBtn = document.createElement('button');
     interactBtn.type = 'button';
     interactBtn.className = 'action-circle-btn hud-interactive';
-    interactBtn.innerHTML = '<span>交互</span><span class="slot-hotkey">E</span>';
+    interactBtn.innerHTML =
+      '<img src="/assets/art/icon_action_interact.png" alt="交互" /><span class="slot-hotkey">E</span>';
     interactBtn.title = '交互工位 / 厕所 / 咖啡机 / 电梯 (E / Space)';
     interactBtn.addEventListener('click', callbacks.onInteractClick);
-
-    const dropBtn = document.createElement('button');
-    dropBtn.type = 'button';
-    dropBtn.className = 'action-circle-btn drop-btn hud-interactive';
-    dropBtn.innerHTML = '<span>丢弃</span><span class="slot-hotkey">G</span>';
-    dropBtn.title = '丢弃第 1 格道具 (G)';
-    dropBtn.addEventListener('click', callbacks.onDropFirstSlot);
 
     actionsRow.append(dropBtn, ...this.slots.map((s) => s.el), interactBtn);
     actionCluster.append(this.interactPromptEl, actionsRow);
 
-    bottomRow.append(playerCard, actionCluster);
+    bottomRow.append(this.shieldBadgesEl, actionCluster);
     this.root.append(this.toasts.el, topRow, bottomRow);
   }
 
@@ -336,34 +330,22 @@ export class HudOverlay {
       this.alertStripEl.classList.remove('visible');
     }
 
-    // ONI Analog + Digital Clock (17:57:00 -> 18:00:00)
+    // 17:57 -> 18:00 inside stopwatch
     const totalSecondsFromFive = 17 * 3600 + 57 * 60 + Math.floor(state.elapsedSec);
     const hh = String(Math.floor(totalSecondsFromFive / 3600)).padStart(2, '0');
     const mm = String(Math.floor((totalSecondsFromFive % 3600) / 60)).padStart(2, '0');
-    const ss = String(totalSecondsFromFive % 60).padStart(2, '0');
-    this.clockDigitalEl.textContent = `${hh}:${mm}:${ss}`;
+    this.stopwatchDigitalEl.textContent = `${hh}:${mm}`;
 
-    const ratio = Math.min(1, state.elapsedSec / Math.max(1, state.matchDurationSec));
-    const handAngleDeg = ratio * 90; // 12 o'clock (-90deg) -> 3 o'clock (0deg)
-    const rad = ((handAngleDeg - 90) * Math.PI) / 180;
-    this.clockHandEl.setAttribute('x2', (32 + Math.cos(rad) * 20).toFixed(1));
-    this.clockHandEl.setAttribute('y2', (32 + Math.sin(rad) * 20).toFixed(1));
-
-    this.phaseEl.dataset.phase = String(state.phase);
-    this.phaseEl.textContent =
-      state.phase === 1 ? '摸鱼期' : state.phase === 2 ? '降本增效期' : '17:59 电梯绝杀!';
-
-    this.poolGauge.setValue(
-      state.sharedTokenPool,
-      state.maxSharedTokenPool,
-      `${Math.round(state.sharedTokenPool)} Token`
-    );
+    this.phasePillEl.className = state.phase === 3 ? 'mini-pill phase-3' : 'mini-pill';
+    this.phasePillEl.textContent =
+      state.phase === 1 ? '摸鱼期' : state.phase === 2 ? '降本增效' : '18:00 绝杀!';
+    this.tokenPillEl.textContent = `Token ${Math.round(state.sharedTokenPool)}`;
 
     const player = state.actors.find((a) => a.isPlayer);
     if (player) {
       document.body.classList.toggle('overheat', player.heat >= 75 && !player.escaped);
-      this.heatGauge.setValue(player.heat, 100, `${Math.round(player.heat)} / 100`);
-      this.kpiGauge.setValue(player.kpi, 100, `${Math.round(player.kpi)}%`);
+      this.heatBarFillEl.style.width = `${Math.max(4, Math.min(100, player.heat))}%`;
+      this.kpiPillEl.textContent = `KPI ${Math.round(player.kpi)}%`;
 
       const badges: string[] = [];
       badges.push(player.masks > 0 ? `假笑面具 ×${player.masks}` : '裸奔抗压');
@@ -386,28 +368,30 @@ export class HudOverlay {
       this.updateInteractPrompt(player, state.sceneObjects);
     }
 
-    const rivals = state.actors.filter((a) => !a.isPlayer);
-    this.colleaguesEl.innerHTML = rivals
-      .map((a) => {
-        const status = a.escaped
-          ? '<span style="color:#15803d">已下班</span>'
-          : a.isCrazy
-            ? '<span style="color:#dc2626">掀桌暴走!</span>'
-            : `<span>面具×${a.masks}</span>`;
-        const barCol = a.heat >= 75 ? '#ef4444' : a.heat >= 50 ? '#f59e0b' : '#22c55e';
-        return `
-          <div class="colleague-row">
-            <div class="colleague-head">
-              <span>${a.name}</span>
-              ${status}
+    if (this.colleaguesExpanded) {
+      const rivals = state.actors.filter((a) => !a.isPlayer);
+      this.colleaguesEl.innerHTML = rivals
+        .map((a) => {
+          const status = a.escaped
+            ? '<span style="color:#15803d">已下班</span>'
+            : a.isCrazy
+              ? '<span style="color:#dc2626">掀桌暴走!</span>'
+              : `<span>面具×${a.masks}</span>`;
+          const barCol = a.heat >= 75 ? '#ef4444' : a.heat >= 50 ? '#f59e0b' : '#22c55e';
+          return `
+            <div class="colleague-row">
+              <div class="colleague-head">
+                <span>${a.name}</span>
+                ${status}
+              </div>
+              <div class="colleague-mini-track">
+                <div class="colleague-mini-fill" style="width:${Math.round(a.heat)}%;background:${barCol}"></div>
+              </div>
             </div>
-            <div class="colleague-mini-track">
-              <div class="colleague-mini-fill" style="width:${Math.round(a.heat)}%;background:${barCol}"></div>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
+          `;
+        })
+        .join('');
+    }
 
     this.drawMinimap(state);
     this.toasts.update(project);
@@ -420,12 +404,13 @@ export class HudOverlay {
     const h = ctx.canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = '#0f1b24';
+    // Light mint-teal tactical schematic matching reference minimap
+    ctx.fillStyle = '#91bfa2';
     ctx.fillRect(0, 0, w, h);
 
     const worldW = OFFICE_BOUNDS.maxX - OFFICE_BOUNDS.minX;
     const worldH = OFFICE_BOUNDS.maxZ - OFFICE_BOUNDS.minZ;
-    const pad = 16;
+    const pad = 22;
     const scale = Math.min((w - pad * 2) / worldW, (h - pad * 2) / worldH);
     const ox = w * 0.5;
     const oy = h * 0.5;
@@ -437,14 +422,9 @@ export class HudOverlay {
       const ry = mapY(z.minZ);
       const rw = (z.maxX - z.minX) * scale;
       const rh = (z.maxZ - z.minZ) * scale;
-      ctx.fillStyle =
-        z.id === 'zone_server'
-          ? 'rgba(20, 184, 166, 0.25)'
-          : z.id === 'zone_toilet'
-            ? 'rgba(56, 189, 248, 0.25)'
-            : 'rgba(254, 243, 199, 0.22)';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.lineWidth = 1.2;
+      ctx.fillStyle = '#d1e7d8';
+      ctx.strokeStyle = '#181c24';
+      ctx.lineWidth = 2;
       ctx.fillRect(rx, ry, rw, rh);
       ctx.strokeRect(rx, ry, rw, rh);
     }
@@ -454,26 +434,26 @@ export class HudOverlay {
       const ex = mapX(elev.position.x);
       const ey = mapY(elev.position.z);
       ctx.fillStyle =
-        elev.state === 'countdown_open' || elev.state === 'fast_closing' ? '#4ade80' : '#94a3b8';
-      ctx.fillRect(ex - 5, ey - 5, 10, 10);
+        elev.state === 'countdown_open' || elev.state === 'fast_closing' ? '#22c55e' : '#64748b';
+      ctx.fillRect(ex - 4, ey - 4, 8, 8);
     }
 
     for (const a of state.actors) {
       if (a.escaped) continue;
-      ctx.fillStyle = a.isPlayer ? '#38bdf8' : a.isCrazy ? '#ef4444' : '#fde047';
+      ctx.fillStyle = a.isPlayer ? '#0284c7' : a.isCrazy ? '#ef4444' : '#facc15';
       ctx.strokeStyle = '#181c24';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(mapX(a.position.x), mapY(a.position.z), a.isPlayer ? 5.5 : 4, 0, Math.PI * 2);
+      ctx.arc(mapX(a.position.x), mapY(a.position.z), a.isPlayer ? 5.2 : 3.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    ctx.fillStyle = '#ef4444';
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.2;
+    ctx.fillStyle = '#dc2626';
+    ctx.strokeStyle = '#181c24';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(mapX(state.boss.position.x), mapY(state.boss.position.z), 5.5, 0, Math.PI * 2);
+    ctx.arc(mapX(state.boss.position.x), mapY(state.boss.position.z), 5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
@@ -521,110 +501,6 @@ export class HudOverlay {
     this.interactPromptEl.classList.remove('hidden');
   }
 
-  openStartModal(onStart: (cfg: StartConfig) => void): void {
-    let selectedRole: RoleId = 'intern';
-    const selectedMods = new Set<string>();
-    let mvpOnlyItems = false;
-
-    const body = document.createElement('div');
-    body.style.display = 'flex';
-    body.style.flexDirection = 'column';
-    body.style.gap = '12px';
-
-    const roleTitle = document.createElement('div');
-    roleTitle.style.fontSize = '13px';
-    roleTitle.style.fontWeight = '900';
-    roleTitle.textContent = '1. 选择你的打工人职业（1 个被动 + 1 个喜剧短板）';
-
-    const roleGrid = document.createElement('div');
-    roleGrid.className = 'role-grid';
-
-    const renderRoles = () => {
-      roleGrid.innerHTML = '';
-      for (const role of ROLES) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'role-option';
-        btn.dataset.selected = String(role.id === selectedRole);
-        btn.innerHTML = `
-          <div class="role-portrait">${getRolePortraitSvg(role.id)}</div>
-          <div style="display:flex;flex-direction:column;gap:3px">
-            <div style="font-weight:900;font-size:14px">${role.name} · <span style="color:#0369a1">${role.title}</span></div>
-            <div style="font-size:11px;font-weight:700;color:#15803d">+ ${role.passiveDesc}</div>
-            <div style="font-size:11px;font-weight:700;color:#dc2626">- ${role.weaknessDesc}</div>
-          </div>
-        `;
-        btn.addEventListener('click', () => {
-          selectedRole = role.id;
-          renderRoles();
-        });
-        roleGrid.appendChild(btn);
-      }
-    };
-    renderRoles();
-
-    const modTitle = document.createElement('div');
-    modTitle.style.fontSize = '13px';
-    modTitle.style.fontWeight = '900';
-    modTitle.textContent = '2. 今日公司随机词条（可选，增加混乱度）';
-
-    const modGrid = document.createElement('div');
-    modGrid.className = 'mod-check-grid';
-    for (const mod of MODIFIERS_CATALOG.dailyModifiers) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'mod-toggle';
-      btn.dataset.selected = 'false';
-      btn.textContent = mod.name;
-      btn.title = mod.description;
-      btn.addEventListener('click', () => {
-        if (selectedMods.has(mod.id)) selectedMods.delete(mod.id);
-        else selectedMods.add(mod.id);
-        btn.dataset.selected = String(selectedMods.has(mod.id));
-      });
-      modGrid.appendChild(btn);
-    }
-
-    const poolToggleWrap = document.createElement('label');
-    poolToggleWrap.style.fontSize = '12px';
-    poolToggleWrap.style.fontWeight = '700';
-    poolToggleWrap.style.color = '#334155';
-    poolToggleWrap.style.display = 'flex';
-    poolToggleWrap.style.alignItems = 'center';
-    poolToggleWrap.style.gap = '8px';
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.addEventListener('change', () => {
-      mvpOnlyItems = cb.checked;
-    });
-    poolToggleWrap.append(
-      cb,
-      document.createTextNode('仅刷 MVP 8 核心切片道具（默认开启全 24 个道具池）')
-    );
-
-    body.append(roleTitle, roleGrid, modTitle, modGrid, poolToggleWrap);
-
-    const modal = new ModalCard(
-      'Fake It Till Six — 《演到六点！》',
-      '撑过 3 分钟抢进 18:00 下班电梯！捡绿色 Token 补血、戴假笑面具抗压、随时背后甩锅互坑。',
-      body,
-      [
-        {
-          label: '打卡上班！（开始 3 分钟生存）',
-          onClick: () => {
-            modal.close();
-            onStart({
-              roleId: selectedRole,
-              modifiers: [...selectedMods],
-              mvpOnlyItems,
-            });
-          },
-        },
-      ]
-    );
-    modal.mount(this.root);
-  }
-
   openAwardsModal(escapedIds: string[], awards: AwardResult[], onRestart: () => void): void {
     const playerEscaped = escapedIds.includes('player');
     const body = document.createElement('div');
@@ -647,7 +523,7 @@ export class HudOverlay {
       body,
       [
         {
-          label: '再来一局',
+          label: '返回大厅选人',
           onClick: () => {
             modal.close();
             onRestart();

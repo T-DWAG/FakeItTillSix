@@ -1,0 +1,59 @@
+{
+  "dailyModifiers": [
+    {
+      "id": "rate_limit_429",
+      "name": "429 服务器繁忙",
+      "description": "本局全图 Token 刷新率减半，公司共享池极易见底。",
+      "tokenSpawnRateMult": 0.5
+    },
+    {
+      "id": "cost_reduction_ai",
+      "name": "全面降本增效",
+      "description": "巡逻 Boss 变为冷酷的「AI 裁员测评机」，优先追击 KPI 最低的打工人。",
+      "bossKindOverride": "boss_ai"
+    },
+    {
+      "id": "single_pro_seat",
+      "name": "全公司 1 个 Pro 账号",
+      "description": "全场仅刷 1 个无限 Token 黄金工位，谁坐谁回血，但所有人都能拔你网线。",
+      "singleProDeskOnly": true
+    },
+    {
+      "id": "ac_broken",
+      "name": "空调罢工",
+      "description": "办公室闷热难耐，全员自然红温增速 +40%。",
+      "passiveHeatMult": 1.4
+    },
+    {
+      "id": "boss_inspection",
+      "name": "老板突击巡视",
+      "description": "每 45 秒进入 20 秒全员静音期，跑动或发疯会立刻暴露坐标。",
+      "periodicSilenceIntervalSec": 45,
+      "periodicSilenceDurationSec": 20
+    }
+  ],
+  "hallucinations": [
+    {
+      "id": "boss_insult",
+      "name": "PPT 夹带吐槽老板",
+      "toastText": "AI 幻觉：PPT 自动写入「老板画的大饼我不吃」！",
+      "description": "全图播报，巡逻老板移速 x1.5 锁头追杀，须用紧急撤回键消除。",
+      "bossSpeedMult": 1.5,
+      "requiresUndoToClear": true
+    },
+    {
+      "id": "six_fingers",
+      "name": "六指汇报图",
+      "toastText": "AI 幻觉：汇报图画出了六根手指，打回重做！",
+      "description": "当前 KPI 进度倒退 15%。",
+      "kpiPenalty": 15
+    },
+    {
+      "id": "freeze_loop",
+      "name": "复读机卡死",
+      "toastText": "AI 幻觉：作为一个人工智能语言模型…",
+      "description": "循环输出机械音，原地定身 2.5 秒。",
+      "freezeSec": 2.5
+    }
+  ]
+}

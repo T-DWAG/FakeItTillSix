@@ -1,0 +1,473 @@
+[
+  {
+    "id": "token_std",
+    "name": "正版 Token 算力瓶",
+    "category": "heal",
+    "morphology": "instant_self",
+    "rarity": "common",
+    "slot": "slot_hand",
+    "cooldownSec": 2,
+    "charges": 1,
+    "mvpIncluded": true,
+    "meshPath": "models/token_std.glb",
+    "iconPath": "icons/token_std.png",
+    "fallbackColor": "#22c55e",
+    "fallbackShape": "cylinder",
+    "summary": "立即由 AI 代写，红温 -35，KPI +20%，消耗公司共享池 400 Token。",
+    "effects": [
+      { "type": "drain_token", "source": "shared_pool", "amount": 400 },
+      { "type": "modify_heat", "scope": "self", "delta": -35 },
+      { "type": "modify_kpi", "scope": "self", "delta": 20 }
+    ]
+  },
+  {
+    "id": "token_pirate",
+    "name": "野生盗版 Token",
+    "category": "heal",
+    "morphology": "instant_self",
+    "rarity": "rare",
+    "slot": "slot_hand",
+    "cooldownSec": 2,
+    "charges": 1,
+    "mvpIncluded": true,
+    "meshPath": "models/token_pirate.glb",
+    "iconPath": "icons/token_pirate.png",
+    "fallbackColor": "#f59e0b",
+    "fallbackShape": "cylinder",
+    "summary": "不耗公司池，红温 -60、KPI +35%，但 40% 概率触发 AI 幻觉翻车。",
+    "effects": [
+      { "type": "modify_heat", "scope": "self", "delta": -60 },
+      { "type": "modify_kpi", "scope": "self", "delta": 35 },
+      { "type": "roll_hallucination", "scope": "self", "chance": 0.4 }
+    ]
+  },
+  {
+    "id": "local_llm_usb",
+    "name": "开源本地小模型（离线 U 盘）",
+    "category": "heal",
+    "morphology": "instant_self",
+    "rarity": "rare",
+    "slot": "slot_hand",
+    "cooldownSec": 5,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/local_llm_usb.glb",
+    "iconPath": "icons/local_llm_usb.png",
+    "fallbackColor": "#14b8a6",
+    "fallbackShape": "box",
+    "summary": "免疫 429、不耗公司池，8 秒内每秒降红温 -6，但电脑冒黑烟移速 -25%。",
+    "effects": [
+      { "type": "modify_heat", "scope": "self", "delta": -48, "durationSec": 8 },
+      { "type": "apply_control", "scope": "self", "controlKind": "slow", "durationSec": 8, "speedMultiplier": 0.75 }
+    ]
+  },
+  {
+    "id": "pro_key",
+    "name": "公司 Pro 独享密钥",
+    "category": "heal",
+    "morphology": "instant_self",
+    "rarity": "epic",
+    "slot": "slot_hand",
+    "cooldownSec": 10,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/pro_key.glb",
+    "iconPath": "icons/pro_key.png",
+    "fallbackColor": "#eab308",
+    "fallbackShape": "cone",
+    "summary": "30 秒内无限 Token 狂回血且无视限流；头顶亮醒目金标全图可见，引全员追杀拔网线。",
+    "effects": [
+      { "type": "grant_shield", "scope": "self", "shieldKind": "pro_unlimited", "durationSec": 30, "sideEffect": "beacon_visible" },
+      { "type": "modify_heat", "scope": "self", "delta": -60, "durationSec": 30 }
+    ]
+  },
+  {
+    "id": "auto_reply_bot",
+    "name": "一键“已读乱回”脚本",
+    "category": "heal",
+    "morphology": "instant_self",
+    "rarity": "common",
+    "slot": "slot_waist",
+    "cooldownSec": 6,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/auto_reply_bot.glb",
+    "iconPath": "icons/auto_reply_bot.png",
+    "fallbackColor": "#38bdf8",
+    "fallbackShape": "box",
+    "summary": "10 秒内自动顶掉所有需求弹窗；25% 概率自动误回老板“你行你上”拉满仇恨。",
+    "effects": [
+      { "type": "grant_shield", "scope": "self", "shieldKind": "auto_reply", "durationSec": 10 },
+      { "type": "roll_hallucination", "scope": "self", "chance": 0.25, "forcedKind": "boss_insult" }
+    ]
+  },
+  {
+    "id": "smile_mask",
+    "name": "职业假笑面具",
+    "category": "shield",
+    "morphology": "equip_slot",
+    "rarity": "common",
+    "slot": "slot_face",
+    "cooldownSec": 0,
+    "charges": 1,
+    "mvpIncluded": true,
+    "meshPath": "models/smile_mask.glb",
+    "iconPath": "icons/smile_mask.png",
+    "fallbackColor": "#fef08a",
+    "fallbackShape": "sphere",
+    "summary": "戴在脸上清晰可见，抵挡 1 次破防爆裂（上限 2 层），碎裂时露出扭曲崩溃脸。",
+    "effects": [
+      { "type": "grant_shield", "scope": "self", "shieldKind": "mask", "charges": 1, "maxStacks": 2 }
+    ]
+  },
+  {
+    "id": "alt_account",
+    "name": "备用白嫖小号",
+    "category": "shield",
+    "morphology": "equip_slot",
+    "rarity": "common",
+    "slot": "slot_waist",
+    "cooldownSec": 0,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/alt_account.glb",
+    "iconPath": "icons/alt_account.png",
+    "fallbackColor": "#60a5fa",
+    "fallbackShape": "box",
+    "summary": "挂在腰间，免疫 1 次全公司 429 限流，别人卡死我顺滑。",
+    "effects": [
+      { "type": "grant_shield", "scope": "self", "shieldKind": "alt_account", "charges": 1, "maxStacks": 2 }
+    ]
+  },
+  {
+    "id": "anti_pot",
+    "name": "反伤黑锅（铁锅背甲）",
+    "category": "shield",
+    "morphology": "equip_slot",
+    "rarity": "rare",
+    "slot": "slot_back",
+    "cooldownSec": 0,
+    "charges": 1,
+    "mvpIncluded": true,
+    "meshPath": "models/anti_pot.glb",
+    "iconPath": "icons/anti_pot.png",
+    "fallbackColor": "#10b981",
+    "fallbackShape": "torus",
+    "summary": "背在背上可见；遭背后甩锅或偷开深度思考时 100% 反弹炸回凶手脸。",
+    "effects": [
+      { "type": "grant_shield", "scope": "self", "shieldKind": "reflect_sabotage", "charges": 1, "maxStacks": 1 }
+    ]
+  },
+  {
+    "id": "anc_headset",
+    "name": "降噪耳机",
+    "category": "shield",
+    "morphology": "equip_slot",
+    "rarity": "rare",
+    "slot": "slot_face",
+    "cooldownSec": 4,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/anc_headset.glb",
+    "iconPath": "icons/anc_headset.png",
+    "fallbackColor": "#a855f7",
+    "fallbackShape": "torus",
+    "summary": "15 秒内免疫卷王红温光环、@所有人喇叭与老板噪音；副作用：听不见背后脚步。",
+    "effects": [
+      { "type": "grant_shield", "scope": "self", "shieldKind": "anc_noise_cancel", "durationSec": 15, "sideEffect": "deaf_footsteps" }
+    ]
+  },
+  {
+    "id": "best_employee",
+    "name": "年度优秀员工奖状",
+    "category": "shield",
+    "morphology": "equip_slot",
+    "rarity": "epic",
+    "slot": "slot_hand",
+    "cooldownSec": 0,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/best_employee.glb",
+    "iconPath": "icons/best_employee.png",
+    "fallbackColor": "#facc15",
+    "fallbackShape": "plane",
+    "summary": "举在头顶当盾牌，撞见巡逻 Boss 时强行免责 1 次并劝退 Boss（用完撕碎）。",
+    "effects": [
+      { "type": "grant_shield", "scope": "self", "shieldKind": "boss_pass", "charges": 1, "maxStacks": 1 },
+      { "type": "control_boss_aggro", "mode": "redirect", "scope": "self" }
+    ]
+  },
+  {
+    "id": "pot_v18",
+    "name": "《最终版_v18》黑锅",
+    "category": "sabotage",
+    "morphology": "cast_target",
+    "rarity": "common",
+    "slot": "slot_back",
+    "cooldownSec": 3,
+    "charges": 1,
+    "mvpIncluded": true,
+    "meshPath": "models/pot_v18.glb",
+    "iconPath": "icons/pot_v18.png",
+    "fallbackColor": "#ef4444",
+    "fallbackShape": "cylinder",
+    "summary": "千年杀：背后拍给队友瞬间增加 +55 红温，下班电梯口绝杀神器。",
+    "effects": [
+      { "type": "modify_heat", "scope": "target", "delta": 55 }
+    ]
+  },
+  {
+    "id": "deep_think_remote",
+    "name": "“深度思考”遥控器",
+    "category": "sabotage",
+    "morphology": "cast_target",
+    "rarity": "rare",
+    "slot": "slot_hand",
+    "cooldownSec": 4,
+    "charges": 1,
+    "mvpIncluded": true,
+    "meshPath": "models/deep_think_remote.glb",
+    "iconPath": "icons/deep_think_remote.png",
+    "fallbackColor": "#f43f5e",
+    "fallbackShape": "box",
+    "summary": "千年杀：偷帮队友切高耗模式，3 秒烧干他随身全部 Token 并附加 +30 红温。",
+    "effects": [
+      { "type": "drain_token", "source": "target_actor", "amount": 9999, "drainAll": true, "durationSec": 3 },
+      { "type": "modify_heat", "scope": "target", "delta": 30 }
+    ]
+  },
+  {
+    "id": "at_all_horn",
+    "name": "大群 @所有人 扩音喇叭",
+    "category": "sabotage",
+    "morphology": "aoe_pulse",
+    "rarity": "rare",
+    "slot": "slot_hand",
+    "cooldownSec": 5,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/at_all_horn.glb",
+    "iconPath": "icons/at_all_horn.png",
+    "fallbackColor": "#fb7185",
+    "fallbackShape": "cone",
+    "summary": "发出刺耳提示音，范围内所有人红温 +25 并打断正在进行的摸鱼/算力读条。",
+    "effects": [
+      { "type": "modify_heat", "scope": "aoe_others", "delta": 25 },
+      { "type": "interrupt_channel", "scope": "aoe_others", "radius": 4.5 }
+    ]
+  },
+  {
+    "id": "meeting_lasso",
+    "name": "强制拉会邀请函（套索）",
+    "category": "sabotage",
+    "morphology": "cast_target",
+    "rarity": "rare",
+    "slot": "slot_hand",
+    "cooldownSec": 6,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/meeting_lasso.glb",
+    "iconPath": "icons/meeting_lasso.png",
+    "fallbackColor": "#ec4899",
+    "fallbackShape": "torus",
+    "summary": "丢中队友将其锁在“对齐颗粒度”会议圈 5 秒无法移动、每秒红温 +8。",
+    "effects": [
+      { "type": "apply_control", "scope": "target", "controlKind": "meeting_root", "durationSec": 5 },
+      { "type": "modify_heat", "scope": "target", "delta": 40, "durationSec": 5 }
+    ]
+  },
+  {
+    "id": "cable_cutter",
+    "name": "网线剪（拔网线钳）",
+    "category": "sabotage",
+    "morphology": "cast_target",
+    "rarity": "rare",
+    "slot": "slot_hand",
+    "cooldownSec": 5,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/cable_cutter.glb",
+    "iconPath": "icons/cable_cutter.png",
+    "fallbackColor": "#dc2626",
+    "fallbackShape": "box",
+    "summary": "剪断占算力位队友网线，触发未保存丢失：KPI -10%、红温 +30 并摔落道具。",
+    "effects": [
+      { "type": "interrupt_channel", "scope": "target" },
+      { "type": "modify_kpi", "scope": "target", "delta": -10 },
+      { "type": "modify_heat", "scope": "target", "delta": 30 },
+      { "type": "set_scene_state", "objectKind": "pro_desk", "nextState": "cut_offline", "durationSec": 8 }
+    ]
+  },
+  {
+    "id": "forward_hallucination",
+    "name": "顺手转发“AI 幻觉稿”",
+    "category": "sabotage",
+    "morphology": "cast_target",
+    "rarity": "epic",
+    "slot": "slot_hand",
+    "cooldownSec": 6,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/forward_hallucination.glb",
+    "iconPath": "icons/forward_hallucination.png",
+    "fallbackColor": "#be123c",
+    "fallbackShape": "plane",
+    "summary": "若队友刚用过盗版 Token，一键把奇葩草稿转老板大群，直接引巡逻 Boss 追杀。",
+    "effects": [
+      { "type": "control_boss_aggro", "mode": "attract", "scope": "target", "requiresPirateHistory": true },
+      { "type": "modify_heat", "scope": "target", "delta": 25 }
+    ]
+  },
+  {
+    "id": "toilet_lock",
+    "name": "厕所反锁门卡",
+    "category": "trap",
+    "morphology": "place_world",
+    "rarity": "common",
+    "slot": "none",
+    "cooldownSec": 8,
+    "charges": 1,
+    "mvpIncluded": true,
+    "meshPath": "models/toilet_lock.glb",
+    "iconPath": "icons/toilet_lock.png",
+    "fallbackColor": "#f97316",
+    "fallbackShape": "box",
+    "summary": "钻进 1 号摸鱼隔间后反锁 6 秒，门外快炸的队友只能绝望砸门。",
+    "effects": [
+      { "type": "set_scene_state", "objectKind": "toilet_stall", "nextState": "locked", "durationSec": 6 }
+    ]
+  },
+  {
+    "id": "fake_iced_coffee",
+    "name": "过期冰美式（假血包）",
+    "category": "trap",
+    "morphology": "place_world",
+    "rarity": "common",
+    "slot": "none",
+    "cooldownSec": 5,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/fake_iced_coffee.glb",
+    "iconPath": "icons/fake_iced_coffee.png",
+    "fallbackColor": "#92400e",
+    "fallbackShape": "cylinder",
+    "summary": "外观与正常回血饮料一致，放到地上引诱队友喝下，红温不降反涨 +30。",
+    "effects": [
+      { "type": "spawn_world_zone", "zoneKind": "trap_coffee", "radius": 1.1, "durationSec": 35, "heatDelta": 30 }
+    ]
+  },
+  {
+    "id": "wet_floor_sign",
+    "name": "湿滑地板牌（香蕉皮）",
+    "category": "trap",
+    "morphology": "place_world",
+    "rarity": "rare",
+    "slot": "none",
+    "cooldownSec": 5,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/wet_floor_sign.glb",
+    "iconPath": "icons/wet_floor_sign.png",
+    "fallbackColor": "#facc15",
+    "fallbackShape": "cone",
+    "summary": "放电梯口或走廊，踩中者（含老板！）滑飞 5 米并把随身 Token 摔掉一地。",
+    "effects": [
+      { "type": "spawn_world_zone", "zoneKind": "wet_floor", "radius": 1.2, "durationSec": 30, "dropItems": true }
+    ]
+  },
+  {
+    "id": "fake_broken_note",
+    "name": "“设备维修中”假纸条",
+    "category": "trap",
+    "morphology": "place_world",
+    "rarity": "common",
+    "slot": "none",
+    "cooldownSec": 6,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/fake_broken_note.glb",
+    "iconPath": "icons/fake_broken_note.png",
+    "fallbackColor": "#fbbf24",
+    "fallbackShape": "plane",
+    "summary": "贴在真摸鱼厕所或算力位上伪装失效 12 秒，骗走竞争对手独自霸占。",
+    "effects": [
+      { "type": "set_scene_state", "objectKind": "toilet_stall", "nextState": "fake_broken", "durationSec": 12 }
+    ]
+  },
+  {
+    "id": "milk_tea",
+    "name": "满糖奶茶 / 画的大饼",
+    "category": "team",
+    "morphology": "cast_target",
+    "rarity": "common",
+    "slot": "slot_hand",
+    "cooldownSec": 3,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/milk_tea.glb",
+    "iconPath": "icons/milk_tea.png",
+    "fallbackColor": "#f472b6",
+    "fallbackShape": "cylinder",
+    "summary": "塞进发疯掀桌队友嘴里，终止暴走并把红温压回 70。",
+    "effects": [
+      { "type": "calm_crazy", "scope": "target", "heatResetTo": 70 }
+    ]
+  },
+  {
+    "id": "undo_key",
+    "name": "紧急撤回键（2 分钟内）",
+    "category": "team",
+    "morphology": "cast_target",
+    "rarity": "rare",
+    "slot": "slot_hand",
+    "cooldownSec": 6,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/undo_key.glb",
+    "iconPath": "icons/undo_key.png",
+    "fallbackColor": "#3b82f6",
+    "fallbackShape": "box",
+    "summary": "消除自己或队友触发的 AI 幻觉全图播报，瞬间清空 Boss 狂暴仇恨。",
+    "effects": [
+      { "type": "control_boss_aggro", "mode": "clear", "scope": "target" }
+    ]
+  },
+  {
+    "id": "group_buy_coupon",
+    "name": "拼单咖啡优惠券",
+    "category": "team",
+    "morphology": "place_world",
+    "rarity": "common",
+    "slot": "none",
+    "cooldownSec": 6,
+    "charges": 1,
+    "mvpIncluded": false,
+    "meshPath": "models/group_buy_coupon.glb",
+    "iconPath": "icons/group_buy_coupon.png",
+    "fallbackColor": "#fb923c",
+    "fallbackShape": "plane",
+    "summary": "生成 2 人拼单圈，须两人紧贴站 3 秒才生效，双人各降红温 -40。",
+    "effects": [
+      { "type": "spawn_world_zone", "zoneKind": "group_buy", "radius": 1.8, "durationSec": 20, "requiredPlayers": 2, "channelSec": 3, "heatDelta": -40 }
+    ]
+  },
+  {
+    "id": "elevator_close_btn",
+    "name": "电梯关门加速键",
+    "category": "team",
+    "morphology": "aoe_pulse",
+    "rarity": "epic",
+    "slot": "slot_hand",
+    "cooldownSec": 10,
+    "charges": 1,
+    "mvpIncluded": true,
+    "meshPath": "models/elevator_close_btn.glb",
+    "iconPath": "icons/elevator_close_btn.png",
+    "fallbackColor": "#e11d48",
+    "fallbackShape": "box",
+    "summary": "终局神器：仅 17:59 电梯开门时可用，让电梯门提前 3 秒关闭，把最后冲刺的兄弟关在门外。",
+    "effects": [
+      { "type": "set_scene_state", "objectKind": "elevator", "nextState": "fast_closing", "deltaSec": -3 }
+    ]
+  }
+]

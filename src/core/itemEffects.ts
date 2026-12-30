@@ -47,6 +47,8 @@ export function clearActorChannel(state: MatchState, actor: ActorState): void {
       obj.state = 'open';
     } else if (obj.kind === 'pro_desk' && obj.state === 'occupied') {
       obj.state = 'available';
+    } else if (obj.kind === 'sofa' && obj.state === 'occupied') {
+      obj.state = 'idle';
     }
   }
   actor.activeChannel = null;
@@ -537,7 +539,16 @@ export function useInventoryItem(
     actor.stats.sabotagesLanded += 1;
   }
 
-  actor.anim = item.morphology === 'cast_target' || item.morphology === 'aoe_pulse' ? 'throw_slap' : 'interact';
+  if (item.category === 'sabotage' || item.morphology === 'cast_target' || item.morphology === 'aoe_pulse') {
+    actor.anim = 'throw_slap';
+    actor.actionPoseTimerSec = 0.55;
+  } else if (item.id === 'token_std' || item.id === 'token_pirate' || item.id === 'milk_tea') {
+    actor.anim = 'drink_sip';
+    actor.actionPoseTimerSec = 0.65;
+  } else {
+    actor.anim = 'interact';
+    actor.actionPoseTimerSec = 0.45;
+  }
 
   for (const eff of item.effects) {
     executeAtomicEffect(ctx, effectiveActor, effectiveTarget, item, eff);

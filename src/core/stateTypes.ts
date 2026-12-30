@@ -27,7 +27,7 @@ export interface ActorControlsState {
 
 export interface ActorChannelState {
   objectId: string;
-  kind: 'work' | 'toilet' | 'coffee' | 'pro';
+  kind: 'work' | 'toilet' | 'coffee' | 'pro' | 'nap';
 }
 
 export interface ActorStats {
@@ -67,6 +67,7 @@ export interface ActorState {
   usedPirateRecentlySec: number;
   awayFromSlackingSec: number;
   anim: AnimationId;
+  actionPoseTimerSec: number;
   stats: ActorStats;
 }
 
@@ -87,6 +88,7 @@ export interface SceneObjectState {
   id: string;
   kind: SceneObjectKind;
   label: string;
+  variant?: string;
   position: Vec2;
   radius: number;
   state: string;

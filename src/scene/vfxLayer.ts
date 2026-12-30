@@ -172,6 +172,74 @@ export class VfxLayer {
     this.spawnComicBurst(wx, wz, text, PAL.Y1);
   }
 
+  spawnStinkCloud(wx: number, wz: number): void {
+    this.rings.push({ wx, wz, radiusM: 0.4, maxRadiusM: 5.5, life: 1.0, maxLife: 1.0, color: PAL.P2 });
+    for (let i = 0; i < 14; i++) {
+      const ang = (Math.PI * 2 * i) / 14;
+      this.particles.push({
+        wx,
+        wz,
+        wy: 0.6,
+        vx: Math.cos(ang) * 2.2,
+        vz: Math.sin(ang) * 2.2,
+        vy: 1.5 + Math.random(),
+        life: 0.9,
+        maxLife: 0.9,
+        kind: 'droplet',
+        color: i % 2 === 0 ? PAL.G2 : PAL.P1,
+        size: 7,
+      });
+    }
+    this.spawnComicBurst(wx, wz, '🍲 叮! 螺蛳粉生化武器!', PAL.P1);
+  }
+
+  spawnFoamBlast(wx: number, wz: number): void {
+    this.rings.push({ wx, wz, radiusM: 0.4, maxRadiusM: 4.5, life: 0.8, maxLife: 0.8, color: PAL.W });
+    for (let i = 0; i < 18; i++) {
+      const ang = (Math.PI * 2 * i) / 18;
+      const spd = 2.0 + Math.random() * 2.8;
+      this.particles.push({
+        wx,
+        wz,
+        wy: 0.7,
+        vx: Math.cos(ang) * spd,
+        vz: Math.sin(ang) * spd,
+        vy: 1.4 + Math.random() * 1.4,
+        life: 0.85,
+        maxLife: 0.85,
+        kind: 'paper',
+        color: PAL.W,
+        size: 8,
+      });
+    }
+    this.spawnComicBurst(wx, wz, '🧯 干粉狂喷全员降温!', PAL.W);
+  }
+
+  spawnTrashConfetti(wx: number, wz: number): void {
+    for (let i = 0; i < 10; i++) {
+      const ang = (Math.PI * 2 * i) / 10;
+      this.particles.push({
+        wx,
+        wz,
+        wy: 0.6,
+        vx: Math.cos(ang) * 2.0,
+        vz: Math.sin(ang) * 2.0,
+        vy: 2.0 + Math.random(),
+        life: 0.7,
+        maxLife: 0.7,
+        kind: 'paper',
+        color: i % 2 === 0 ? PAL.W : PAL.Y1,
+        size: 6,
+      });
+    }
+    this.spawnComicBurst(wx, wz, '🗑️ 废纸篓摸出道具!', PAL.Y1);
+  }
+
+  spawnBossHackBurst(wx: number, wz: number): void {
+    this.rings.push({ wx, wz, radiusM: 0.3, maxRadiusM: 3.2, life: 0.85, maxLife: 0.85, color: PAL.Y2 });
+    this.spawnComicBurst(wx, wz, '🤫 偷改老板后台 KPI +18%!', PAL.Y2);
+  }
+
   spawnMaskShatter(wx: number, wz: number): void {
     for (let i = 0; i < 10; i++) {
       const ang = (Math.PI * 2 * i) / 10 + Math.random() * 0.4;

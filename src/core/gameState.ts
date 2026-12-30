@@ -99,6 +99,7 @@ export class GameSimulation {
         usedPirateRecentlySec: 0,
         awayFromSlackingSec: 0,
         anim: 'idle',
+        actionPoseTimerSec: 0,
         stats: {
           sabotagesLanded: 0,
           crazyCount: 0,
@@ -119,6 +120,7 @@ export class GameSimulation {
       id: bp.id,
       kind: bp.kind,
       label: bp.label,
+      variant: bp.variant,
       position: { ...bp.position },
       radius: bp.radius,
       state: bp.initialState,
@@ -208,6 +210,7 @@ export class GameSimulation {
         if (len > 0.01) {
           actor.moveInput = { x: cmd.dir.x / len, z: cmd.dir.z / len };
           actor.facing = { ...actor.moveInput };
+          actor.actionPoseTimerSec = 0;
           clearActorChannel(this.state, actor);
         } else {
           actor.moveInput = { x: 0, z: 0 };
@@ -230,10 +233,18 @@ export class GameSimulation {
     if (actor.isCrazy || actor.controls.freezeSec > 0 || actor.controls.rootSec > 0) return false;
     const obj = explicitObjectId
       ? this.state.sceneObjects.find((o) => o.id === explicitObjectId)
-      : this.state.sceneObjects.find((o) => distance(actor.position, o.position) <= o.radius);
+      : this.state.sceneObjects
+          .filter((o) => distance(actor.position, o.position) <= o.radius)
+          .sort((a, b) => distance(actor.position, a.position) - distance(actor.position, b.position))[0];
     if (!obj || distance(actor.position, obj.position) > obj.radius + 0.5) return false;
 
     const role = getRoleOrThrow(actor.roleId);
+    const faceObject = () => {
+      const dx = obj.position.x - actor.position.x;
+      const dz = obj.position.z - actor.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.05) actor.facing = { x: dx / d, z: dz / d };
+    };
 
     if (obj.kind === 'elevator') {
       if (obj.state !== 'countdown_open' && obj.state !== 'fast_closing') return false;
@@ -256,6 +267,9 @@ export class GameSimulation {
       obj.occupantId = actor.id;
       actor.activeChannel = { objectId: obj.id, kind: 'toilet' };
       actor.moveInput = { x: 0, z: 0 };
+      actor.facing = { x: 0, z: 1 };
+      actor.anim = 'toilet_squat';
+      actor.actionPoseTimerSec = 0;
       return true;
     }
 
@@ -266,6 +280,14 @@ export class GameSimulation {
       obj.occupantId = actor.id;
       actor.activeChannel = { objectId: obj.id, kind: 'work' };
       actor.moveInput = { x: 0, z: 0 };
+      // Seat cleanly IN FRONT of the desk so desk is behind and character is in front
+      actor.position = resolveTileMovement(actor.position, {
+        x: obj.position.x,
+        z: obj.position.z + 0.38,
+      });
+      actor.facing = { x: 0, z: -1 };
+      actor.anim = 'typing';
+      actor.actionPoseTimerSec = 0;
       return true;
     }
 
@@ -276,11 +298,38 @@ export class GameSimulation {
       obj.occupantId = actor.id;
       actor.activeChannel = { objectId: obj.id, kind: 'pro' };
       actor.moveInput = { x: 0, z: 0 };
+      actor.position = resolveTileMovement(actor.position, {
+        x: obj.position.x,
+        z: obj.position.z + 0.38,
+      });
+      actor.facing = { x: 0, z: -1 };
+      actor.anim = 'typing';
+      actor.actionPoseTimerSec = 0;
+      return true;
+    }
+
+    if (obj.kind === 'sofa') {
+      if (obj.state !== 'idle' && obj.occupantId !== actor.id) return false;
+      clearActorChannel(this.state, actor);
+      obj.state = 'occupied';
+      obj.occupantId = actor.id;
+      actor.activeChannel = { objectId: obj.id, kind: 'nap' };
+      actor.moveInput = { x: 0, z: 0 };
+      actor.position = resolveTileMovement(actor.position, {
+        x: obj.position.x,
+        z: obj.position.z + 0.22,
+      });
+      actor.facing = { x: 1, z: 0 };
+      actor.anim = 'sofa_nap';
+      actor.actionPoseTimerSec = 0;
       return true;
     }
 
     if (obj.kind === 'coffee_machine') {
       if (obj.state !== 'ready') return false;
+      faceObject();
+      actor.anim = 'drink_sip';
+      actor.actionPoseTimerSec = 1.0;
       applyHeatDelta(this.ctx, actor, -25);
       obj.state = 'cooldown';
       obj.stateTimerSec = 10;
@@ -295,6 +344,9 @@ export class GameSimulation {
 
     if (obj.kind === 'water_cooler') {
       if (obj.state !== 'ready') return false;
+      faceObject();
+      actor.anim = 'drink_sip';
+      actor.actionPoseTimerSec = 1.0;
       applyHeatDelta(this.ctx, actor, -18);
       if (distance(this.state.boss.position, obj.position) <= 7.0) {
         this.state.boss.slipSec = Math.max(this.state.boss.slipSec, 1.5);
@@ -315,6 +367,9 @@ export class GameSimulation {
 
     if (obj.kind === 'printer') {
       if (obj.state !== 'ready') return false;
+      faceObject();
+      actor.anim = 'kick_printer';
+      actor.actionPoseTimerSec = 0.9;
       actor.kpi = Math.min(100, actor.kpi + 12);
       applyHeatDelta(this.ctx, actor, -10);
       obj.state = 'cooldown';
@@ -330,6 +385,9 @@ export class GameSimulation {
 
     if (obj.kind === 'power_breaker') {
       if (obj.state !== 'ready') return false;
+      faceObject();
+      actor.anim = 'pull_lever';
+      actor.actionPoseTimerSec = 0.9;
       this.state.sharedTokenPool = Math.min(
         this.state.maxSharedTokenPool,
         this.state.sharedTokenPool + 350
@@ -354,6 +412,9 @@ export class GameSimulation {
 
     if (obj.kind === 'meeting_board') {
       if (obj.state !== 'ready') return false;
+      faceObject();
+      actor.anim = 'draw_pie';
+      actor.actionPoseTimerSec = 1.25;
       for (const member of this.state.actors) {
         if (member.escaped || member.isCrazy) continue;
         if (distance(member.position, obj.position) <= 5.5) {
@@ -369,6 +430,123 @@ export class GameSimulation {
         kind: obj.kind,
         state: obj.state
       });
+      return true;
+    }
+
+    if (obj.kind === 'boss_desk') {
+      if (obj.state !== 'ready') return false;
+      faceObject();
+      actor.anim = 'typing';
+      actor.actionPoseTimerSec = 1.1;
+      actor.kpi = Math.min(100, actor.kpi + 18);
+      if (actor.inventory.length < MAX_INVENTORY_SLOTS) {
+        const bonusPool = ['pro_key', 'best_employee', 'smile_mask', 'token_std'];
+        actor.inventory.push(bonusPool[Math.floor(this.rng() * bonusPool.length)] ?? 'token_std');
+        syncActorVisualSlots(actor);
+      }
+      if (distance(this.state.boss.position, obj.position) <= 11.0) {
+        this.state.boss.aggroTargetId = actor.id;
+        this.state.boss.enragedTimerSec = Math.max(this.state.boss.enragedTimerSec, 6);
+      }
+      obj.state = 'cooldown';
+      obj.stateTimerSec = 22;
+      this.bus.emit({ type: 'SCENE_STATE_CHANGED', objectId: obj.id, kind: obj.kind, state: obj.state });
+      return true;
+    }
+
+    if (obj.kind === 'conference_table') {
+      if (obj.state !== 'ready') return false;
+      faceObject();
+      actor.anim = 'draw_pie';
+      actor.actionPoseTimerSec = 1.35;
+      actor.kpi = Math.min(100, actor.kpi + 14);
+      applyHeatDelta(this.ctx, actor, -12);
+      for (const other of this.state.actors) {
+        if (other.id === actor.id || other.escaped || other.isCrazy) continue;
+        if (distance(other.position, obj.position) <= 6.0) {
+          other.controls.rootSec = Math.max(other.controls.rootSec, 1.5);
+          clearActorChannel(this.state, other);
+        }
+      }
+      obj.state = 'cooldown';
+      obj.stateTimerSec = 18;
+      this.bus.emit({ type: 'SCENE_STATE_CHANGED', objectId: obj.id, kind: obj.kind, state: obj.state });
+      return true;
+    }
+
+    if (obj.kind === 'fridge') {
+      if (obj.state !== 'ready') return false;
+      faceObject();
+      actor.anim = 'drink_sip';
+      actor.actionPoseTimerSec = 1.0;
+      applyHeatDelta(this.ctx, actor, -22);
+      if (actor.inventory.length < MAX_INVENTORY_SLOTS) {
+        actor.inventory.push(this.rng() < 0.55 ? 'milk_tea' : 'token_std');
+        syncActorVisualSlots(actor);
+      }
+      obj.state = 'cooldown';
+      obj.stateTimerSec = 16;
+      this.bus.emit({ type: 'SCENE_STATE_CHANGED', objectId: obj.id, kind: obj.kind, state: obj.state });
+      return true;
+    }
+
+    if (obj.kind === 'microwave') {
+      if (obj.state !== 'ready') return false;
+      faceObject();
+      actor.anim = 'interact';
+      actor.actionPoseTimerSec = 0.9;
+      applyHeatDelta(this.ctx, actor, -15);
+      for (const other of this.state.actors) {
+        if (other.id === actor.id || other.escaped) continue;
+        if (distance(other.position, obj.position) <= 5.5) {
+          applyHeatDelta(this.ctx, other, 14, actor.id);
+        }
+      }
+      if (this.state.boss.aggroTargetId === actor.id) {
+        this.state.boss.aggroTargetId = null;
+      }
+      obj.state = 'cooldown';
+      obj.stateTimerSec = 18;
+      this.bus.emit({ type: 'SCENE_STATE_CHANGED', objectId: obj.id, kind: obj.kind, state: obj.state });
+      return true;
+    }
+
+    if (obj.kind === 'trash_bin') {
+      if (obj.state !== 'ready') return false;
+      faceObject();
+      actor.anim = 'rummage';
+      actor.actionPoseTimerSec = 0.95;
+      if (actor.inventory.length < MAX_INVENTORY_SLOTS) {
+        const lootPool = ['token_std', 'smile_mask', 'wet_floor_sign', 'pot_v18'];
+        actor.inventory.push(lootPool[Math.floor(this.rng() * lootPool.length)] ?? 'token_std');
+        syncActorVisualSlots(actor);
+      } else {
+        actor.kpi = Math.min(100, actor.kpi + 8);
+      }
+      obj.state = 'cooldown';
+      obj.stateTimerSec = 16;
+      this.bus.emit({ type: 'SCENE_STATE_CHANGED', objectId: obj.id, kind: obj.kind, state: obj.state });
+      return true;
+    }
+
+    if (obj.kind === 'fire_extinguisher') {
+      if (obj.state !== 'ready') return false;
+      faceObject();
+      actor.anim = 'spray_foam';
+      actor.actionPoseTimerSec = 1.1;
+      for (const member of this.state.actors) {
+        if (member.escaped) continue;
+        if (distance(member.position, obj.position) <= 4.5) {
+          applyHeatDelta(this.ctx, member, -25);
+        }
+      }
+      if (distance(this.state.boss.position, obj.position) <= 6.5) {
+        this.state.boss.slipSec = Math.max(this.state.boss.slipSec, 2.2);
+        this.state.boss.aggroTargetId = null;
+      }
+      obj.state = 'cooldown';
+      obj.stateTimerSec = 20;
+      this.bus.emit({ type: 'SCENE_STATE_CHANGED', objectId: obj.id, kind: obj.kind, state: obj.state });
       return true;
     }
 
@@ -483,7 +661,13 @@ export class GameSimulation {
               obj.kind === 'water_cooler' ||
               obj.kind === 'printer' ||
               obj.kind === 'power_breaker' ||
-              obj.kind === 'meeting_board') &&
+              obj.kind === 'meeting_board' ||
+              obj.kind === 'boss_desk' ||
+              obj.kind === 'conference_table' ||
+              obj.kind === 'fridge' ||
+              obj.kind === 'microwave' ||
+              obj.kind === 'trash_bin' ||
+              obj.kind === 'fire_extinguisher') &&
             obj.state === 'cooldown'
           ) {
             obj.state = 'ready';
@@ -513,6 +697,7 @@ export class GameSimulation {
         if (next === 0) delete actor.cooldowns[key];
         else actor.cooldowns[key] = next;
       }
+      if (actor.actionPoseTimerSec > 0) actor.actionPoseTimerSec = Math.max(0, actor.actionPoseTimerSec - dt);
       if (actor.ancTimerSec > 0) actor.ancTimerSec = Math.max(0, actor.ancTimerSec - dt);
       if (actor.proUnlimitedTimerSec > 0) actor.proUnlimitedTimerSec = Math.max(0, actor.proUnlimitedTimerSec - dt);
       if (actor.autoReplyTimerSec > 0) actor.autoReplyTimerSec = Math.max(0, actor.autoReplyTimerSec - dt);
@@ -553,11 +738,15 @@ export class GameSimulation {
           actor.awayFromSlackingSec = 0;
           actor.stats.toiletSec += dt;
           applyHeatDelta(this.ctx, actor, -12 * role.toiletHealMult * dt);
-          actor.anim = 'idle';
+          actor.anim = 'toilet_squat';
         } else if (actor.activeChannel.kind === 'pro') {
           actor.kpi = Math.min(100, actor.kpi + 8.0 * dt);
           applyHeatDelta(this.ctx, actor, -14 * dt);
           actor.anim = 'typing';
+        } else if (actor.activeChannel.kind === 'nap') {
+          actor.awayFromSlackingSec = 0;
+          applyHeatDelta(this.ctx, actor, -10 * dt);
+          actor.anim = 'sofa_nap';
         }
       } else {
         actor.awayFromSlackingSec += dt;
@@ -598,7 +787,7 @@ export class GameSimulation {
           if (this.state.silenceTimerSec > 0) {
             this.state.boss.aggroTargetId = actor.id;
           }
-        } else if (!actor.activeChannel) {
+        } else if (!actor.activeChannel && actor.actionPoseTimerSec <= 0) {
           actor.anim = 'idle';
         }
       }

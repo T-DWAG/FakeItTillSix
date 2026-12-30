@@ -137,10 +137,11 @@ export function decideAiColleagueCommands(
     (o) => o.kind === 'workstation' && (o.state === 'idle' || o.occupantId === actor.id)
   );
   if (desk) {
+    const frontSeat = { x: desk.position.x, z: desk.position.z + 0.42 };
     if (distance(actor.position, desk.position) <= desk.radius) {
       commands.push({ type: 'INTERACT', actorId: actor.id, targetObjectId: desk.id });
     } else {
-      commands.push({ type: 'MOVE', actorId: actor.id, dir: dirTowards(actor.position, desk.position) });
+      commands.push({ type: 'MOVE', actorId: actor.id, dir: dirTowards(actor.position, frontSeat) });
     }
   }
 
@@ -214,7 +215,13 @@ export function stepBoss(ctx: EffectContext, dt: number): void {
 
   const dir = dirTowards(boss.position, moveGoal);
   const speed = 2.6 * boss.speedMult * (state.phase === 3 ? 1.2 : 1.0);
-  boss.facing = dir.x === 0 && dir.z === 0 ? boss.facing : dir;
+  if (dir.x !== 0 || dir.z !== 0) {
+    const blend = Math.min(1, dt * 6);
+    const fx = boss.facing.x + (dir.x - boss.facing.x) * blend;
+    const fz = boss.facing.z + (dir.z - boss.facing.z) * blend;
+    const flen = Math.hypot(fx, fz);
+    boss.facing = flen > 0.01 ? { x: fx / flen, z: fz / flen } : dir;
+  }
   boss.position = resolveTileMovement(boss.position, {
     x: boss.position.x + dir.x * speed * dt,
     z: boss.position.z + dir.z * speed * dt

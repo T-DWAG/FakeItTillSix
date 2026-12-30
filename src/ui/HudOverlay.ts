@@ -139,8 +139,8 @@ export class HudOverlay {
     minimapFrame.className = 'minimap-ring';
     const mmCanvas = document.createElement('canvas');
     mmCanvas.className = 'minimap-canvas pixel-art';
-    mmCanvas.width = TILE_COLS * 4; // 128
-    mmCanvas.height = TILE_ROWS * 4; // 88
+    mmCanvas.width = TILE_COLS * 4; // 160
+    mmCanvas.height = TILE_ROWS * 4; // 84
     this.minimapCtx = mmCanvas.getContext('2d');
     minimapFrame.appendChild(mmCanvas);
 
@@ -403,13 +403,19 @@ export class HudOverlay {
         const k = getTileAt(tx, tz);
         ctx.fillStyle = isSolidTile(tx, tz)
           ? PAL.K
-          : k === 'floor_toilet'
+          : k === 'bath_floor'
             ? PAL.B1
-            : k === 'floor_pantry_a' || k === 'floor_pantry_b' || k === 'floor_rug'
+            : k === 'parquet_pantry' || k === 'woven_rug'
               ? PAL.Y1
-              : k === 'floor_server'
+              : k === 'server_floor'
                 ? PAL.T3
-                : PAL.C1;
+                : k === 'walnut_boss'
+                  ? PAL.O2
+                  : k === 'carpet_meeting'
+                    ? PAL.S3
+                    : k === 'marble_lobby' || k === 'hazard_stripe'
+                      ? PAL.S1
+                      : PAL.C1;
         ctx.fillRect(tx * cell, tz * cell, cell, cell);
       }
     }
@@ -445,7 +451,9 @@ export class HudOverlay {
       this.interactPromptEl.classList.remove('hidden');
       return;
     }
-    const near = objects.find((o) => distance(player.position, o.position) <= o.radius);
+    const near = objects
+      .filter((o) => distance(player.position, o.position) <= o.radius)
+      .sort((a, b) => distance(player.position, a.position) - distance(player.position, b.position))[0];
     if (!near) {
       this.interactPromptEl.classList.add('hidden');
       return;
@@ -484,6 +492,25 @@ export class HudOverlay {
       text = near.state === 'ready' ? '[E] 拉响总电闸（+350 Token 池 + 停电摸黑）' : '电闸稳压冷却中…';
     } else if (near.kind === 'meeting_board') {
       text = near.state === 'ready' ? '[E] 白板画大饼（周围同事 KPI +10% 降压 -15）' : '大饼白板冷却中…';
+    } else if (near.kind === 'boss_desk') {
+      text = near.state === 'ready' ? '[E] 偷摸老板大班台（KPI +18% + 摸道具 · 易引仇恨）' : '老板大班台冷却中…';
+    } else if (near.kind === 'conference_table') {
+      text = near.state === 'ready' ? '[E] 拉人开紧急会（定身周围同事 + KPI +14%）' : '会议室刚散会…';
+    } else if (near.kind === 'fridge') {
+      text = near.state === 'ready' ? '[E] 翻找复古冰箱（-22 红温 + 摸冷饮奶茶）' : '冰箱补货中…';
+    } else if (near.kind === 'microwave') {
+      text = near.state === 'ready' ? '[E] 微波炉叮螺蛳粉（清老板仇恨 + 熏晕同事）' : '微波炉散味中…';
+    } else if (near.kind === 'sofa') {
+      text =
+        near.occupantId === player.id
+          ? '沙发躺平摸鱼中…（移动离开）'
+          : near.state === 'occupied'
+            ? '沙发已经躺了人啦！'
+            : '[E] 躺上沙发摸鱼打盹（持续降红温）';
+    } else if (near.kind === 'trash_bin') {
+      text = near.state === 'ready' ? '[E] 废纸篓翻废稿（随机摸道具或 KPI +8%）' : '废纸篓被翻空了…';
+    } else if (near.kind === 'fire_extinguisher') {
+      text = near.state === 'ready' ? '[E] 拎起灭火器狂喷（物理降温 -25 + 喷倒老板!）' : '灭火器充压中…';
     }
 
     this.interactPromptEl.textContent = text;
